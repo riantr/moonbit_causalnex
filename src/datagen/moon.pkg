@@ -1,0 +1,11 @@
+// Causal data generators: the port of causalnex/structure/data_generators.
+import {
+  "minimax/causalnex/src/cvm",
+  "minimax/causalnex/src/graph",
+  "minimax/causalnex/src/optim",
+  "minimax/causalnex/src/util",
+  "moonbitlang/core/math",
+  "moonbitlang/core/random",
+}
+
+pkgtype(kind: "library")

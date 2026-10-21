@@ -1,0 +1,7 @@
+// Dense linear algebra: Matrix and the routines causalnex needs.
+import {
+  "minimax/causalnex/src/util",
+  "moonbitlang/core/math",
+}
+
+pkgtype(kind: "library")

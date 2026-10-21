@@ -1,0 +1,16 @@
+// The scikit-learn style wrappers of the NOTEARS structure model.
+//
+// Port of causalnex/structure/pytorch/sklearn.
+import {
+  "minimax/causalnex/src/data",
+  "minimax/causalnex/src/disttype",
+  "minimax/causalnex/src/graph",
+  "minimax/causalnex/src/nonlinear_notears",
+  "minimax/causalnex/src/util",
+}
+
+import {
+  "moonbitlang/core/math",
+} for "test"
+
+pkgtype(kind: "library")

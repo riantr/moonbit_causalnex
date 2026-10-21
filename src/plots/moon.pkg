@@ -1,0 +1,6 @@
+// Visualisation of a StructureModel.
+import {
+  "minimax/causalnex/src/graph",
+}
+
+pkgtype(kind: "library")

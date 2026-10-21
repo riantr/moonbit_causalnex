@@ -1,0 +1,2 @@
+// Directed graph primitives: DiGraph and StructureModel.
+pkgtype(kind: "library")

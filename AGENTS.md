@@ -1,0 +1,100 @@
+# AGENTS.md — moonbit_causalnex
+
+MoonBit port of the Python library
+[`causalnex`](https://github.com/quantumblacklabs/causalnex) (QuantumBlack
+Labs, Apache-2.0).
+
+## Goal
+
+Reproduce, in MoonBit, the results asserted by the Python test suite in
+`D:\src\MiniMax\Projects\CausalInference\causalnex\tests`. Where the Python
+implementation is stochastic, the port must be deterministic for a given seed
+and may reuse causalnex's own upstream data as the input.
+
+## Layout
+
+| path | contents | ported from |
+| --- | --- | --- |
+| `src/util` | tiny array helpers | — (new) |
+| `src/data` | `Value`, `Series`, `DataFrame` | pandas |
+| `src/linalg` | `Matrix`, `matrix_exp`, `matrix_inverse`, `matrix_solve`, `least_squares`, `symmetric_eigen` | numpy / scipy |
+| `src/optim` | `lbfgsb` (L-BFGS-B with box constraints) | `scipy.optimize.minimize(method="L-BFGS-B")` |
+| `src/graph` | `StructureModel`, `EdgeOrigin`, `Edge` | `causalnex.structure.structuremodel` (networkx.DiGraph) |
+| `src/network` | `BayesianNetwork` | `causalnex.network.network` |
+| `src/cpd` | `TabularCPD`, estimators | pgmpy |
+| `src/inference` | `InferenceEngine` | `causalnex.inference.inference` |
+| `src/ebaybbn` | BBN + join tree | `causalnex.ebaybbn` |
+| `src/notears` | NOTEARS structure learning | `causalnex.structure.notears` |
+| `src/transformers` | data transformers | `causalnex.structure.transformers` |
+| `src/datagen` | causal data generators | `causalnex.structure.data_generators` |
+| `src/disttype` | conditional distributions | `causalnex.structure.pytorch.dist_type` |
+| `src/cvm` | categorical variable mapper | `causalnex.structure.categorical_variable_mapper` |
+| `src/dtree` | CART decision tree | sklearn (new) |
+| `src/mdlp` | MDLP discretisation | `mdlp-discretization` (new) |
+| `src/discretiser` | `Discretiser` strategies | `causalnex.discretiser` |
+| `src/evaluation` | `roc_auc`, `classification_report` | `causalnex.evaluation` |
+| `src/estimator` | `EMSingleLatentVariable` | `causalnex.estimator.em` |
+| `src/plots` | `plot_structure` | `causalnex.plots` |
+| `src/dynotears` | dynamic NOTEARS | `causalnex.structure.dynotears` |
+| `src/autodiff` | reverse mode autodiff on tensors | torch (new) |
+| `src/nonlinear_notears` | nonlinear NOTEARS | `causalnex.structure.pytorch.nonlinear`, `causalnex.structure.pytorch.notears` |
+| `src/dagsklearn` | `DAGClassifier`, `DAGRegressor` | `causalnex.structure.pytorch.sklearn` |
+| `cmd/verify` | cross-language verification executable | — (new) |
+| `verify/` | Python reference + comparator | — (new) |
+
+See `docs/PORT_OVERVIEW.md` for the verification strategy and the list of
+deliberate deviations from the Python implementation.
+
+## Ground rules
+
+1. **The Python tree is read-only.** Never edit
+   `D:\src\MiniMax\Projects\CausalInference\causalnex\causalnex` or its
+   `tests`. It is the specification. The only exception is the *installed*
+   dependency environment, which may be shimmed so the reference runs.
+2. **`docs/FOUNDATION_API.md` is the contract** for the foundation packages.
+   Read it before writing code in a package that depends on them.
+3. **Warnings are errors.** `moon build` must be completely clean: no unused
+   `mut`, no deprecated APIs, no unused imports.
+4. **Tests live next to the code** as `<package>/<name>_test.mbt` and assert
+   the same expectations as the corresponding Python test file.
+5. **Public names mirror the Python names** where practical so the two
+   implementations can be compared line by line.
+
+## Commands
+
+```powershell
+cd D:\src\MiniMax\Projects\CausalInference\moonbit_causalnex
+moon build                 # compile everything
+moon test                  # run every package's tests (about 20 minutes)
+moon test --package src/network   # run one package
+python verify\compare.py   # cross-language parity against the Python reference
+```
+
+The full `moon test` run takes about twenty minutes, most of it in
+`src/dynotears`: every one of its forty cases solves the complete
+non-convex problem. Use `moon test --package src/<pkg>` while iterating, and
+`-f "<substring>"` to run a single case.
+
+To measure how closely the port reproduces the Python `DYNOTEARS`:
+
+```powershell
+moon run --target native cmd/verify -- dynotears_dump > _dump.txt
+python verify\dynotears_fidelity.py _dump.txt
+```
+
+## Python reference environment
+
+The pinned `causalnex` requirements (`pgmpy>=0.1.14,<0.1.20`,
+`numpy<1.24`, `pandas<2.0`) do not build on Python 3.13, so the reference
+runs in a dedicated conda environment:
+
+```powershell
+conda activate cnref
+cd D:\src\MiniMax\Projects\CausalInference\causalnex
+python -m pytest tests -q -o addopts=""
+```
+
+The base environment (`C:\Users\hp\miniconda3`) carries a compatibility shim
+for `pgmpy.models.BayesianNetwork`, which pgmpy 1.x renamed to
+`DiscreteBayesianNetwork`. The shim lives in site-packages, never in the
+causalnex source tree.

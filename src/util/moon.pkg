@@ -1,0 +1,2 @@
+// Small shared helpers used across the causalnex port.
+pkgtype(kind: "library")

@@ -1,0 +1,9 @@
+// Evaluation metrics for causal models: the port of `causalnex/evaluation`.
+import {
+  "minimax/causalnex/src/data",
+  "minimax/causalnex/src/estimator",
+  "minimax/causalnex/src/graph",
+  "minimax/causalnex/src/util",
+}
+
+pkgtype(kind: "library")

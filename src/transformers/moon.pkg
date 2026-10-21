@@ -1,0 +1,7 @@
+// Data transformers for causal structure learning: port of
+// causalnex/structure/transformers.py.
+import {
+  "minimax/causalnex/src/data",
+}
+
+pkgtype(kind: "library")

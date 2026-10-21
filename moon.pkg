@@ -1,0 +1,10 @@
+///| Main package entry for the causalnex MoonBit port.
+import {
+  "minimax/causalnex/src/data",
+  "minimax/causalnex/src/linalg",
+  "minimax/causalnex/src/graph",
+  "minimax/causalnex/src/optim",
+  "minimax/causalnex/src/plots",
+}
+
+pkgtype(kind: "library")

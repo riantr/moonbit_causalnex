@@ -1,0 +1,11 @@
+// The inference engine of causalnex: the port of
+// `causalnex/inference/inference.py`.
+import {
+  "minimax/causalnex/src/data",
+  "minimax/causalnex/src/ebaybbn",
+  "minimax/causalnex/src/graph",
+  "minimax/causalnex/src/network",
+  "minimax/causalnex/src/util",
+}
+
+pkgtype(kind: "library")

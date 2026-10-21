@@ -1,0 +1,6 @@
+// Optimisation routines: L-BFGS-B with box constraints.
+import {
+  "minimax/causalnex/src/util",
+}
+
+pkgtype(kind: "library")

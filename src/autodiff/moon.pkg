@@ -1,0 +1,10 @@
+// A minimal reverse-mode automatic differentiation engine over dense matrices.
+//
+// Port of the small tensor autograd that `causalnex/structure/pytorch` relies
+// on through torch.
+import {
+  "minimax/causalnex/src/util",
+  "moonbitlang/core/math",
+}
+
+pkgtype(kind: "library")

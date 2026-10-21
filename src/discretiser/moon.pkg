@@ -1,0 +1,11 @@
+// The discretisation tools of causalnex: the `Discretiser` of
+// `causalnex/discretiser/discretiser.py`, the supervised discretisation
+// methods of `causalnex/discretiser/discretiser_strategy.py` and the data
+// helpers of `causalnex/utils/data_utils.py`.
+import {
+  "minimax/causalnex/src/data",
+  "minimax/causalnex/src/dtree",
+  "minimax/causalnex/src/mdlp",
+}
+
+pkgtype(kind: "library")

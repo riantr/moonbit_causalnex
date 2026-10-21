@@ -1,0 +1,7 @@
+// Distribution types: the conditional probability distributions used by the
+// NOTEARS structure learning.
+import {
+  "moonbitlang/core/math",
+}
+
+pkgtype(kind: "library")

@@ -1,0 +1,14 @@
+# The sources are kept with LF endings in the repository, so that the
+# MoonBit compiler and the formatting tools see the same bytes on every
+# platform.
+* text=auto eol=lf
+
+*.mbt text eol=lf
+*.pkg text eol=lf
+moon.mod text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.txt text eol=lf
+
+# The build artefacts are binary.
+_build/** binary

@@ -1,0 +1,12 @@
+# The MoonBit build directory: the compiled artefacts of every target.
+_build/
+
+# The local module cache.
+.moon/
+
+# Editor and OS files.
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
