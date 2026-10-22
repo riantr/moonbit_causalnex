@@ -1,7 +1,7 @@
 // eBay's Pythonic Bayesian Belief Network framework (port of causalnex.ebaybbn).
 import {
-  "minimax/causalnex/src/data",
-  "minimax/causalnex/src/util",
+  "riantr/moonbit_causalnex/src/data",
+  "riantr/moonbit_causalnex/src/util",
   "moonbitlang/core/random",
 }
 

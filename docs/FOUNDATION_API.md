@@ -5,11 +5,11 @@ package's `moon.pkg`:
 
 ```
 import {
-  "minimax/causalnex/src/data",
-  "minimax/causalnex/src/linalg",
-  "minimax/causalnex/src/graph",
-  "minimax/causalnex/src/optim",
-  "minimax/causalnex/src/util",
+  "riantr/moonbit_causalnex/src/data",
+  "riantr/moonbit_causalnex/src/linalg",
+  "riantr/moonbit_causalnex/src/graph",
+  "riantr/moonbit_causalnex/src/optim",
+  "riantr/moonbit_causalnex/src/util",
 }
 ```
 

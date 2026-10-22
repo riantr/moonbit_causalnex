@@ -41,9 +41,12 @@ may reuse causalnex's own upstream data as the input.
 
 ```powershell
 moon build                 # warnings are errors
-moon test                  # every package's tests, about fourteen minutes
+moon test --target native # every package's tests, about twenty minutes
 moon test --package src/dynotears
 ```
+
+`moon test` without `--target` runs all five backends and repeats the same
+508 cases five times; `--target native` is the acceptance gate.
 
 ## Verifying against the Python implementation
 

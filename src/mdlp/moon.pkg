@@ -1,5 +1,5 @@
 import {
-  "minimax/causalnex/src/dtree",
+  "riantr/moonbit_causalnex/src/dtree",
 } for "test"
 
 import {

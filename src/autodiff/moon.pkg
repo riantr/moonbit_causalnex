@@ -3,7 +3,7 @@
 // Port of the small tensor autograd that `causalnex/structure/pytorch` relies
 // on through torch.
 import {
-  "minimax/causalnex/src/util",
+  "riantr/moonbit_causalnex/src/util",
   "moonbitlang/core/math",
 }
 

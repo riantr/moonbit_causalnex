@@ -142,10 +142,18 @@ Three consequences:
 * The **stopping criteria** are scipy's, so the two implementations agree on
   *when* to stop as well as *where* to stop. See the NOTEARS row of section 4.
 
-The `moon test` suite runs every package's test targets, so a single slow
-package slows the whole suite down. This is why the optimiser tolerances matter
-for the runtime as well as for the agreement: with the old `ftol=0` the suite
-did not finish within ten minutes, with scipy's thresholds it takes about two.
+The `moon test --target native` suite runs every package's test targets, so a
+single slow package slows the whole suite down. This is why the optimiser
+tolerances matter for the runtime as well as for the agreement: with the old
+`ftol=0` the suite did not finish within ten minutes, with scipy's thresholds it
+takes about two.
+
+The target matters for the runtime too. `moon test` without `--target` repeats
+the same 508 cases on all five backends, and the interpreted ones are two to
+three times slower on the float heavy optimisation packages: the
+`src/dynotears` case `from_numpy_dynamic_learns_the_expected_structure_p1`
+takes 56 s natively and 114 s under `wasm`. The acceptance gate is
+`moon test --target native`.
 
 ### 5.1 The summation order is part of the contract
 

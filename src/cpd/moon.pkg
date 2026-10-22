@@ -1,8 +1,8 @@
 // Conditional probability distributions: the port of the pgmpy
 // `TabularCPD` and of `causalnex/utils/pgmpy_utils.py`.
 import {
-  "minimax/causalnex/src/data",
-  "minimax/causalnex/src/util",
+  "riantr/moonbit_causalnex/src/data",
+  "riantr/moonbit_causalnex/src/util",
 }
 
 pkgtype(kind: "library")

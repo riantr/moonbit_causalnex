@@ -1,13 +1,13 @@
 // cmd/verify -- the MoonBit side of the cross-language verification harness.
 import {
-  "minimax/causalnex/src/data",
-  "minimax/causalnex/src/dynotears",
-  "minimax/causalnex/src/evaluation",
-  "minimax/causalnex/src/estimator",
-  "minimax/causalnex/src/graph",
-  "minimax/causalnex/src/inference",
-  "minimax/causalnex/src/network",
-  "minimax/causalnex/src/notears",
+  "riantr/moonbit_causalnex/src/data",
+  "riantr/moonbit_causalnex/src/dynotears",
+  "riantr/moonbit_causalnex/src/evaluation",
+  "riantr/moonbit_causalnex/src/estimator",
+  "riantr/moonbit_causalnex/src/graph",
+  "riantr/moonbit_causalnex/src/inference",
+  "riantr/moonbit_causalnex/src/network",
+  "riantr/moonbit_causalnex/src/notears",
   "moonbitlang/core/env",
 }
 

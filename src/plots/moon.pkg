@@ -1,6 +1,6 @@
 // Visualisation of a StructureModel.
 import {
-  "minimax/causalnex/src/graph",
+  "riantr/moonbit_causalnex/src/graph",
 }
 
 pkgtype(kind: "library")

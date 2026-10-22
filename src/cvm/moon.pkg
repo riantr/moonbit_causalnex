@@ -1,7 +1,7 @@
 // Categorical variable mapper: schema validation and variable/feature
 // expansion.
 import {
-  "minimax/causalnex/src/graph",
+  "riantr/moonbit_causalnex/src/graph",
 } for "test"
 
 pkgtype(kind: "library")

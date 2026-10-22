@@ -2,9 +2,9 @@
 //
 // Port of `causalnex/estimator/em.py`.
 import {
-  "minimax/causalnex/src/data",
-  "minimax/causalnex/src/graph",
-  "minimax/causalnex/src/util",
+  "riantr/moonbit_causalnex/src/data",
+  "riantr/moonbit_causalnex/src/graph",
+  "riantr/moonbit_causalnex/src/util",
   "moonbitlang/core/math",
 }
 

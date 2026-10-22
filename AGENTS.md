@@ -65,15 +65,24 @@ deliberate deviations from the Python implementation.
 ```powershell
 cd D:\src\MiniMax\Projects\CausalInference\moonbit_causalnex
 moon build                 # compile everything
-moon test                  # run every package's tests (about 20 minutes)
+moon test --target native # run every package's tests (about 20 minutes)
 moon test --package src/network   # run one package
 python verify\compare.py   # cross-language parity against the Python reference
 ```
 
-The full `moon test` run takes about twenty minutes, most of it in
-`src/dynotears`: every one of its forty cases solves the complete
-non-convex problem. Use `moon test --package src/<pkg>` while iterating, and
-`-f "<substring>"` to run a single case.
+`moon test` without `--target` runs **all five backends** (`wasm`, `wasm-gc`,
+`js`, `native`, `llvm`), so the same 508 cases execute five times. The
+interpreted backends also pay a two to three times slowdown on the float heavy
+optimisation packages: one `src/dynotears` case that takes 56 s natively takes
+114 s under `wasm`. The acceptance gate is therefore
+`moon test --target native`, which is what the "about twenty minutes" refers
+to; most of it is `src/dynotears`, where every one of the forty cases solves
+the complete non-convex problem.
+
+Use `moon test --package src/<pkg>` while iterating and `-f "<test name>"` to
+run a single case. The `-f` filter matches the **whole** test name, not a
+substring: `-f 'from_numpy_dynamic_rejects_empty_data'` selects one case,
+while `-f 'rejects_empty_data'` selects none.
 
 To measure how closely the port reproduces the Python `DYNOTEARS`:
 

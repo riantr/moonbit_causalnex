@@ -1,6 +1,6 @@
 // Tabular data primitives: Value, Series, DataFrame.
 import {
-  "minimax/causalnex/src/util",
+  "riantr/moonbit_causalnex/src/util",
 }
 
 pkgtype(kind: "library")
