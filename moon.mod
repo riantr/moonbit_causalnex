@@ -16,4 +16,5 @@ description = "MoonBit port of the causalnex causal inference library"
 repository = "https://gitee.com/ren-yongxiang/moonbit_causalnex"
 
 import {
+  "moonbitlang/x@0.5.5",
 }

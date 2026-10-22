@@ -1,0 +1,10 @@
+///| The entry point of the causalnex command line interface.
+///
+/// The interface itself lives in the `src/cli` package, so that it can be
+/// tested without going through a process.
+import {
+  "riantr/moonbit_causalnex/src/cli",
+  "moonbitlang/x/sys",
+}
+
+pkgtype(kind: "executable")

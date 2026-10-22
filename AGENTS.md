@@ -39,7 +39,10 @@ and may reuse causalnex's own upstream data as the input.
 | `src/autodiff` | reverse mode autodiff on tensors | torch (new) |
 | `src/nonlinear_notears` | nonlinear NOTEARS | `causalnex.structure.pytorch.nonlinear`, `causalnex.structure.pytorch.notears` |
 | `src/dagsklearn` | `DAGClassifier`, `DAGRegressor` | `causalnex.structure.pytorch.sklearn` |
+| `src/io` | CSV and JSON interchange | — (new) |
+| `src/cli` | the command line interface | — (new) |
 | `cmd/verify` | cross-language verification executable | — (new) |
+| `cmd/causalnex` | the user facing command line tool | — (new) |
 | `verify/` | Python reference + comparator | — (new) |
 
 See `docs/PORT_OVERVIEW.md` for the verification strategy and the list of
@@ -64,11 +67,17 @@ deliberate deviations from the Python implementation.
 
 ```powershell
 cd D:\src\MiniMax\Projects\CausalInference\moonbit_causalnex
-moon build                 # compile everything
+moon check --deny-warn   # compile and check every package
+moon build --deny-warn   # compile the root package and its dependencies
 moon test --target native # run every package's tests (about 20 minutes)
 moon test --package src/network   # run one package
 python verify\compare.py   # cross-language parity against the Python reference
+moon run --target native cmd/causalnex -- --help   # the user facing interface
 ```
+
+`moon build` only builds the root package and the packages it depends on, so it
+does not reach the `cmd/` executables. `moon check` covers every package, and
+both accept `--deny-warn`.
 
 `moon test` without `--target` runs **all five backends** (`wasm`, `wasm-gc`,
 `js`, `native`, `llvm`), so the same 508 cases execute five times. The

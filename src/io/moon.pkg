@@ -1,0 +1,13 @@
+// CSV and JSON interchange for the causalnex port.
+//
+// The port keeps every data frame in memory; this package is the bridge
+// between that in-memory representation and the files a command line tool
+// has to read and write.
+import {
+  "riantr/moonbit_causalnex/src/data",
+  "riantr/moonbit_causalnex/src/graph",
+  "moonbitlang/core/json",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "library")

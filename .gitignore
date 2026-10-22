@@ -4,6 +4,9 @@ _build/
 # The local module cache.
 .moon/
 
+# The local dependency cache of `moon add`.
+.mooncakes/
+
 # Editor and OS files.
 .DS_Store
 Thumbs.db

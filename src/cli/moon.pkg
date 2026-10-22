@@ -1,0 +1,22 @@
+// The command line interface of the causalnex port.
+//
+// Every command reads a CSV file, does one thing with it and writes the
+// result to the standard output or to a file. The exit code is `0` on
+// success, `1` when the command itself failed and `2` when the arguments
+// were wrong.
+import {
+  "riantr/moonbit_causalnex/src/data",
+  "riantr/moonbit_causalnex/src/datagen",
+  "riantr/moonbit_causalnex/src/discretiser",
+  "riantr/moonbit_causalnex/src/graph",
+  "riantr/moonbit_causalnex/src/inference",
+  "riantr/moonbit_causalnex/src/io",
+  "riantr/moonbit_causalnex/src/network",
+  "riantr/moonbit_causalnex/src/notears",
+  "moonbitlang/core/argparse",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "library")
