@@ -4,10 +4,21 @@ A MoonBit port of the Python library
 [`causalnex`](https://github.com/quantumblacklabs/causalnex) (QuantumBlack
 Labs, Apache-2.0).
 
-The port reproduces the results asserted by the Python test suite in
-`D:\src\MiniMax\Projects\CausalInference\causalnex\tests`. Where the Python
-implementation is stochastic, the port is deterministic for a given seed and
-may reuse causalnex's own upstream data as the input.
+The port reproduces the results asserted by the upstream Python test suite.
+Where the Python implementation is stochastic, the port is deterministic for a
+given seed and may reuse causalnex's own upstream data as the input.
+
+## Status
+
+| what | how it is verified |
+| --- | --- |
+| 545 test cases over 26 packages | `moon test --target native`, all green |
+| parity with the Python implementation | `verify/compare.py` runs both sides and diffs them case by case: 8 of 8 cases match |
+| the non-convex `DYNOTEARS` weights | `verify/dynotears_fidelity.py`: the structure of p2 matches exactly, p1 and p3 differ by a few edges, and the largest weight deviation is 0.025 on p1 and 0.34 on p3 |
+| the Python reference itself | the pinned `cnref` environment gives 1338 passed and 1 failed; the failure is an upstream torch drift that the reference environment shows on its own |
+
+Every deliberate deviation from the Python implementation is listed in
+`docs/PORT_OVERVIEW.md`.
 
 ## Packages
 
@@ -38,20 +49,26 @@ may reuse causalnex's own upstream data as the input.
 | `src/plots` | `causalnex.plots` |
 | `src/io` | CSV and JSON interchange (new) |
 | `src/cli` | the command line interface (new) |
+| `cmd/verify` | the cross language verification executable (new) |
+| `cmd/causalnex` | the user facing command line tool (new) |
 
 ## Building and testing
 
 ```powershell
-moon build                 # warnings are errors
+moon check --deny-warn   # every package, warnings are errors
+moon build --deny-warn   # the root package and its dependencies
 moon test --target native # every package's tests, about twenty minutes
 moon test --package src/dynotears
 ```
 
-`moon test` without `--target` runs all five backends and repeats the same
-508 cases five times; `--target native` is the acceptance gate.
+`moon build` only reaches the root package and the packages it depends on, so
+`moon check` is the command that covers every package, the `cmd/` executables
+included.
 
-`moon build` only reaches the root package and its dependencies, so
-`moon check --deny-warn` is the command that covers every package.
+`moon test` without `--target` runs all five backends (`wasm`, `wasm-gc`,
+`js`, `native`, `llvm`) and repeats the same 545 cases five times. The
+interpreted backends are two to three times slower on the float heavy
+optimisation packages, so `--target native` is the acceptance gate.
 
 ## Command line interface
 
@@ -68,11 +85,18 @@ moon run --target native cmd/causalnex -- discretise --input data.csv --method q
 moon run --target native cmd/causalnex -- generate --rows 100 --cols 5 --seed 0
 ```
 
-The `learn` command runs NOTEARS over the numeric columns of the file and
-writes the structure as JSON. The `infer` command fits the conditional
-probability tables of that structure on the same file and reports the
-marginals, optionally under evidence (`--evidence "A=state"`) or after an
-intervention (`--intervene "A=state"`).
+`learn` runs NOTEARS over the numeric columns of the file and writes the
+structure as JSON. `infer` fits the conditional probability tables of that
+structure on the same file and reports the marginals, optionally under
+evidence (`--evidence "A=state"`) or after an intervention
+(`--intervene "A=state"`). `discretise` bins the continuous columns and
+`generate` writes synthetic causal data.
+
+A CSV file starts with a line of column names. A field may be wrapped in
+double quotes, in which case a doubled quote is a literal quote and the field
+may hold commas and newlines. The type of a cell is read from its text: an
+empty field is null, `true` and `false` are booleans, a number is a number and
+anything else is a string.
 
 The conditional probability tables of the port are tabular, so every distinct
 value of a column is a state of that node. A continuous column therefore has
