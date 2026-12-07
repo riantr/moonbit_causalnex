@@ -7,6 +7,13 @@ _build/
 # The local dependency cache of `moon add`.
 .mooncakes/
 
+# The dependency tree `moonx` unpacks when it runs a registry tool.
+.repos/
+
+# The interface files the toolchain generates when a package is documented
+# or published.
+*.mbti
+
 # Editor and OS files.
 .DS_Store
 Thumbs.db

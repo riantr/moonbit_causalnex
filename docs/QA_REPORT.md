@@ -1,0 +1,216 @@
+# QA report — riantr/moonbit_causalnex 0.1.0
+
+This record holds the results of the four `moonx` quality tools that were run
+against this repository, the verdicts on each finding, and the limits of what
+the tools could actually check.
+
+| Tool | Coordinate | Result |
+| --- | --- | --- |
+| Static analysis | `riantr/moonbit_static_analysis@latest` | 113 files read, 109 parsed, 0 actionable defects |
+| Control-flow / data-flow | `riantr/LunaFlow@latest` | 112 files, 1960 functions, 0 dead code, 0 unreachable, 1 loop alarm (false positive) |
+| Security rules | `riantr/LunaShield@latest` | 116 files scanned, 2 findings, both in the Python verification harness |
+| Taint / sanitizer family | `riantr/LunaSanitizer@latest` | 245 files parsed, 0 parse errors, 1 finding (informational) |
+
+The tools are independent of the test suite: a green `moon check --deny-warn`
+and a green `moon test --target native` are what the release gate rests on.
+
+## 1. `riantr/moonbit_static_analysis@latest`
+
+The first run reported one actionable defect:
+
+```
+SUMMARY files=113 parsed=109 actionable=1 notices=970 unreliable=32 withheld=0 unchecked=4513 total=1003
+BYKIND .mbt files=112 parsed=108 defects=1 notices=970
+PARSED 109/113 (96.4%)
+
+348:34 - error: '@optim.Bound::fixed' has type '[bool]' and is not callable
+        (OperatorMismatch) [type, MSA-008, high]
+  in push_bound at ml:342
+```
+
+The reported type is the giveaway: `push_bound` in `src/dynotears/dynotears.mbt`
+carried a parameter literally named `fixed` of type `Array[Bool]`, and the
+analyser resolved the qualified name `@optim.Bound::fixed` to that parameter
+instead of to the constructor in `src/optim/lbfgsb.mbt`. The call was correct
+all along; the parameter has been renamed to `fixed_mask`, so the name no
+longer shadows the constructor and the scan is clean:
+
+```
+SUMMARY files=113 parsed=109 actionable=0 notices=970 unreliable=32 withheld=0 unchecked=4513 total=1002
+BYKIND .mbt files=112 parsed=108 defects=0 notices=970
+PARSED 109/113 (96.4%)
+```
+
+The generated `pkg.generated.mbti` interface files are not part of the
+repository and are excluded from these numbers. When they are left in the
+working tree the analyser also reports one finding in them — *unknown type
+'Logger' in interface signature* — which is the tool not knowing a core
+builtin type.
+
+Four files are read only up to their first parse error, so they are not
+covered by the analyser at all. The parser does not understand two loop forms
+and two call shapes that the MoonBit compiler accepts:
+
+| File | Parse error |
+| --- | --- |
+| `src/nonlinear_notears/notears.mbt` | `expected loop variable` (2×) |
+| `src/datagen/core.mbt` | `expected loop variable` (2×) |
+| `src/datagen/kernel.mbt` | `expected method name after '..'` |
+| `cmd/verify/main.mbt` | `unexpected token ','` |
+
+`unchecked=4513` counts the expressions the analyser chose not to model. The
+`notices` are dominated by one kind: *anonymous function literal is outside
+the analysed subset* — the analyser reads the parameters of a closure but does
+not analyse its body.
+
+## 2. `riantr/LunaFlow@latest`
+
+```
+files	112
+functions	1960
+statements	13265
+unsupported	313
+trace_events	1498675
+steps	206626
+dead_code	0
+unreachable	0
+infinite_loop	1
+taint_sinks	66
+level	1
+elapsed_ms	10360
+```
+
+The report, the per-package traces, the findings and the summary are written
+to `_build/qa/lunaflow/` (a build directory, so not part of the repository).
+
+**Coverage.** Only the first 600 functions in file order got a control-flow
+graph; 815 functions have no CFG and therefore cannot produce a CFG finding.
+313 statements are outside the modelled subset. Level 2 (abstract
+interpretation) and level 3 (contract verification) were not requested, so
+`vcs_proved`, `vcs_failed` and `slices` are all zero.
+
+**Findings.** 138 in total, in three groups:
+
+| Rule | Count | What it means |
+| --- | --- | --- |
+| `BUDGET-EXCEEDED` | 71 | the interpreter ran out of its per-function step budget (`max_steps=2000`), so the claim about the rest of the function was left `unknown` — *undecided*, not defects |
+| `TAINT-INDEX` | 61 | a value that came from an entry-function parameter reaches an array index |
+| `TAINT-INDEX-RANGE` | 5 | the same, but the observed index was inside the array, so no out-of-bounds access was witnessed |
+| `INFINITE-LOOP` | 1 | the loop did not stop within the iteration cap |
+
+The one loop alarm is
+
+```
+INFINITE-LOOP  warning  certain  sample_poisson  src/datagen/core.mbt:477
+  loop did not terminate within the iteration cap (possible infinite loop)
+  evidence: iterations=64
+```
+
+`sample_poisson` draws a Poisson sample by inversion, so the number of rounds
+of its `while true` loop is the sample value itself; the analyser stopped at
+its 64-round cap. The loop is bounded: it breaks when every element has been
+accepted (`!masked`) or when the largest count reaches `max_count` (5000 by
+default), so it terminates. This is an artefact of the iteration cap, not a
+defect.
+
+**Taint sinks.** The 66 taint findings are worth stating plainly: the sources
+are *entry-function parameters*, so any array index that is derived from a
+parameter is reported. In a numerical library that is most of the index
+arithmetic, which is why 61 of the 66 are `TAINT-INDEX` on library-internal
+accesses. The two that reach genuinely external data are worth looking at
+individually, and both are in bounds:
+
+- `src/cli/run.mbt:106` — `drop_program_path` indexes `args` with a counter
+  that starts at 1 and is guarded by `index < args.length()`.
+- `src/io/csv.mbt:311` — `parse_float` indexes `chars` with the range
+  `exponent_start..<exponent_end` of the same string.
+
+The remaining `TAINT-INDEX-RANGE` findings (warning, confidence 0.5) are
+explicitly "the observed index was inside the array, so no out-of-bounds
+access was witnessed".
+
+## 3. `riantr/LunaShield@latest`
+
+```
+LunaShield 0.4.7
+files: 116 scanned, 303 skipped, 2 raw hits
+findings: 2 (critical 0, high 2, medium 0, low 0, info 0)
+verify/dynotears_fidelity.py:55:5 PY002 [high] Dynamic code execution via exec()
+verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
+```
+
+The tool takes the tree to scan as a single positional argument, so
+`moonx riantr/LunaShield@latest <path> --exclude .repos` is the form to use
+when the dependency cache in `.repos/` is present. Without that exclusion the
+scan also covers the unpacked `moonbitlang/x` dependency, which contributes
+six more findings that belong to the dependency and not to this repository.
+
+Both findings that belong to this repository are in the Python verification
+harness, not in the ported library. `verify/dynotears_fidelity.py` and
+`verify/objective_sensitivity.py` parse the *upstream* `tests/conftest.py`
+with `ast`, extract one fixture function and `exec` it, because a function
+has to be materialised to be called. The code that is executed is a trusted,
+local, pinned file — the upstream test suite of the project being ported —
+and not anything that came from a user. This is a true positive for the rule
+and a false positive for the risk.
+
+The MoonBit sources themselves produced no finding: no weak hash, no FFI
+boundary, no path traversal, no dynamic execution.
+
+## 4. `riantr/LunaSanitizer@latest`
+
+```
+TARGET	.
+SOURCE	.
+SCANNED	245 file(s)
+PARSED	245 file(s)
+PARSE_ERRORS	0
+./cmd/verify/main.mbt:441:7: low: tainted data reaches the sink 'print*' (output) [argument 0]
+    in function main
+    taint 'cli' originates at ./cmd/verify/main.mbt:416:14
+FINDINGS	1
+SUMMARY	1 finding(s)
+```
+
+The single finding is the verification harness printing values that came from
+the command line. That is the intent of the harness — it dumps computed
+numbers so that the two implementations can be diffed — and it is not a
+defect. The 245 scanned files include the dependency caches; no finding came
+out of them.
+
+This tool parses every file it sees, including the four files the static
+analyser could not parse.
+
+The family also publishes the runtime sanitizers `asan`, `tsan`, `lsan`,
+`msan`, `memtag`, `hwasan`, `khwasan`, `rtsan`, `ubsan` and `dataflow`. Each
+of them is a separate package coordinate, and each one that was tried
+(`src/asan/cmd/main`, `src/ubsan/cmd/ubsan`) ran its own built-in
+demonstration and reported its own deliberate faults — a heap-buffer-overflow
+one byte past a 32-byte allocation, a write to freed memory and a 64-byte
+leak — instead of scanning this project. They take no target argument, so the
+runtime memory-safety of the ported library was **not** covered by them.
+
+## 5. What the tools did not cover
+
+- The four files the static analyser could not parse are not analysed by it.
+- 815 of 1415 functions have no control-flow graph in the LunaFlow run.
+- The LunaFlow interpreter stopped at its step budget in 137 functions, so
+  those functions are undecided rather than clean.
+- The runtime sanitizers could not be pointed at this project, so no
+  dynamic memory-safety evidence was produced.
+- None of the four tools executes the test suite. The behavioural evidence
+  remains the test suite and the cross-language harness.
+
+## 6. What the review changed
+
+| Change | Why |
+| --- | --- |
+| `src/dynotears/dynotears.mbt`: the parameter `fixed` of `push_bound` is now `fixed_mask` | it shadowed the constructor `@optim.Bound::fixed` inside the function, which is both a readability problem and the one actionable finding the static analyser reported |
+| `verify/reference.py`, `verify/dynotears_fidelity.py`, `verify/objective_sensitivity.py`: the upstream Python tree is now read from the `CAUSALNEX_ROOT` environment variable | the scripts carried a machine absolute path, so the harness only ran on the machine that wrote it |
+| `verify/compare.py`: the reference interpreter is now read from the `CAUSALNEX_PYTHON` environment variable | same reason |
+| `.gitignore`: `.repos/` and `*.mbti` | the dependency cache `moonx` unpacks and the interface files the toolchain generates are build artefacts, not sources |
+
+The two `PY002` findings in section 3 were left in place: the `exec` call is
+how the harness materialises a fixture function from the upstream `conftest.py`,
+the code it runs is a trusted local file, and suppressing the finding would
+hide the shape of the harness rather than fix anything.

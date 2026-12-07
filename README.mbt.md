@@ -16,6 +16,7 @@ given seed and may reuse causalnex's own upstream data as the input.
 | parity with the Python implementation | `verify/compare.py` runs both sides and diffs them case by case: 8 of 8 cases match |
 | the non-convex `DYNOTEARS` weights | `verify/dynotears_fidelity.py`: the structure of p2 matches exactly, p1 and p3 differ by a few edges, and the largest weight deviation is 0.025 on p1 and 0.34 on p3 |
 | the Python reference itself | the pinned `cnref` environment gives 1338 passed and 1 failed; the failure is an upstream torch drift that the reference environment shows on its own |
+| the sources under static analysis | `moonx riantr/moonbit_static_analysis@latest` reports no actionable defect; `docs/QA_REPORT.md` records what all four analysis tools found |
 
 Every deliberate deviation from the Python implementation is listed in
 `docs/PORT_OVERVIEW.md`.
@@ -120,8 +121,15 @@ written.
 The reference environment is a dedicated conda environment (`cnref`) that
 carries the versions causalnex pins. See `AGENTS.md` for the details.
 
+Both the upstream Python tree and that interpreter live outside this
+repository, so their locations are machine specific. Set `CAUSALNEX_ROOT` to
+the upstream checkout and `CAUSALNEX_PYTHON` to the reference interpreter to
+run the harness on another machine.
+
 ## Documentation
 
 `docs/PORT_OVERVIEW.md` describes the verification strategy, the numerical
 fidelity rules and every deliberate deviation from the Python implementation.
 `docs/FOUNDATION_API.md` is the contract of the foundation packages.
+`docs/QA_REPORT.md` records the results of the four static analysis tools
+that were run against this repository.
