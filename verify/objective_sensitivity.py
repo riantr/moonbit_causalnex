@@ -10,6 +10,7 @@ choice also brings the port closer to the Python implementation.
 Usage: python verify/objective_sensitivity.py
 """
 import ast
+import os
 import sys
 from pathlib import Path
 
@@ -17,11 +18,17 @@ import numpy as np
 import scipy.linalg as slin
 import scipy.optimize as sopt
 
-sys.path.insert(0, r"D:\src\MiniMax\Projects\CausalInference\causalnex")
+# The upstream Python tree this harness compares against. It is not part of
+# this repository, so its location is machine specific: set `CAUSALNEX_ROOT`
+# to point at another checkout.
+CAUSALNEX_ROOT = Path(
+    os.environ.get("CAUSALNEX_ROOT", r"D:\src\MiniMax\Projects\CausalInference\causalnex")
+)
+sys.path.insert(0, str(CAUSALNEX_ROOT))
 
 from causalnex.structure.dynotears import _reshape_wa  # noqa: E402
 
-CONFTEST = Path(r"D:\src\MiniMax\Projects\CausalInference\causalnex\tests\conftest.py")
+CONFTEST = CAUSALNEX_ROOT / "tests" / "conftest.py"
 
 
 def load_fixture(name):

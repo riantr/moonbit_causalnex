@@ -75,6 +75,11 @@ python verify\compare.py   # cross-language parity against the Python reference
 moon run --target native cmd/causalnex -- --help   # the user facing interface
 ```
 
+The verification scripts need the upstream Python tree and the reference
+interpreter, and both live outside this repository. They read them from the
+`CAUSALNEX_ROOT` and `CAUSALNEX_PYTHON` environment variables and fall back to
+the locations used on the development machine.
+
 `moon build` only builds the root package and the packages it depends on, so it
 does not reach the `cmd/` executables. `moon check` covers every package, and
 both accept `--deny-warn`.

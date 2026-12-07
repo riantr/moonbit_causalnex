@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import ast
+import os
 import sys
 from pathlib import Path
 
@@ -26,7 +27,12 @@ import numpy as np
 import scipy.linalg as slin
 import scipy.optimize as sopt
 
-CAUSALNEX_ROOT = Path(r"D:\src\MiniMax\Projects\CausalInference\causalnex")
+# The upstream Python tree this harness compares against. It is not part of
+# this repository, so its location is machine specific: set `CAUSALNEX_ROOT`
+# to point at another checkout.
+CAUSALNEX_ROOT = Path(
+    os.environ.get("CAUSALNEX_ROOT", r"D:\src\MiniMax\Projects\CausalInference\causalnex")
+)
 if str(CAUSALNEX_ROOT) not in sys.path:
     sys.path.insert(0, str(CAUSALNEX_ROOT))
 

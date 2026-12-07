@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import re
 import subprocess
 import sys
@@ -26,8 +27,10 @@ MOON_CMD = ROOT / "cmd" / "verify"
 
 # The reference environment with the versions causalnex pins
 # (pgmpy 0.1.19, numpy 1.23.5, pandas 1.5.3, sklearn 1.2).
+# The interpreter lives outside this repository, so its location is machine
+# specific: set `CAUSALNEX_PYTHON` to point at another environment.
 DEFAULT_PYTHON = Path(
-    r"C:\Users\hp\miniconda3\envs\cnref\python.exe"
+    os.environ.get("CAUSALNEX_PYTHON", r"C:\Users\hp\miniconda3\envs\cnref\python.exe")
 )
 
 NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
