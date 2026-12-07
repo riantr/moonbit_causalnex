@@ -45,7 +45,9 @@ The generated `pkg.generated.mbti` interface files are not part of the
 repository and are excluded from these numbers. When they are left in the
 working tree the analyser also reports one finding in them — *unknown type
 'Logger' in interface signature* — which is the tool not knowing a core
-builtin type.
+builtin type. The toolchain regenerates those files whenever a registry tool
+runs, so the number in the summary line is 1 with them present and 0 without
+them; the finding is in a generated file either way.
 
 Four files are read only up to their first parse error, so they are not
 covered by the analyser at all. The parser does not understand two loop forms
@@ -116,9 +118,19 @@ defect.
 **Taint sinks.** The 66 taint findings are worth stating plainly: the sources
 are *entry-function parameters*, so any array index that is derived from a
 parameter is reported. In a numerical library that is most of the index
-arithmetic, which is why 61 of the 66 are `TAINT-INDEX` on library-internal
-accesses. The two that reach genuinely external data are worth looking at
-individually, and both are in bounds:
+arithmetic, which is why 61 of the 66 are `TAINT-INDEX`. Spot checks show
+three different shapes behind them:
+
+- `src/data/series.mbt:25` — `Series::get(self, i)` indexes with the index the
+  caller passed in. The library does not range check it; the runtime's own
+  bounds check is what stops an out-of-range access.
+- `src/datagen/core.mbt:122` — `quantile` indexes `sorted` with a position
+  derived from the data itself, so it is in range by construction.
+- `src/ebaybbn/bbn.mbt:674` — the join tree indexes its own maps with the
+  clique identifiers it allocated itself.
+
+The two that reach genuinely external data are worth looking at individually,
+and both are in bounds:
 
 - `src/cli/run.mbt:106` — `drop_program_path` indexes `args` with a counter
   that starts at 1 and is guarded by `index < args.length()`.
@@ -128,6 +140,9 @@ individually, and both are in bounds:
 The remaining `TAINT-INDEX-RANGE` findings (warning, confidence 0.5) are
 explicitly "the observed index was inside the array, so no out-of-bounds
 access was witnessed".
+
+All the figures in this section were produced by the run against the tagged
+tree and reproduced unchanged on a second run.
 
 ## 3. `riantr/LunaShield@latest`
 
