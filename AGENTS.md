@@ -85,7 +85,7 @@ does not reach the `cmd/` executables. `moon check` covers every package, and
 both accept `--deny-warn`.
 
 `moon test` without `--target` runs **all five backends** (`wasm`, `wasm-gc`,
-`js`, `native`, `llvm`), so the same 508 cases execute five times. The
+`js`, `native`, `llvm`), so the same 545 cases execute five times. The
 interpreted backends also pay a two to three times slowdown on the float heavy
 optimisation packages: one `src/dynotears` case that takes 56 s natively takes
 114 s under `wasm`. The acceptance gate is therefore
