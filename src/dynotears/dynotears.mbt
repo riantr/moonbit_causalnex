@@ -341,15 +341,15 @@ fn build_bounds(
 ///| Add the bound of a variable to the constraints.
 fn push_bound(
   bnds : Array[@optim.Bound],
-  fixed : Array[Bool],
+  fixed_mask : Array[Bool],
   pinned : Bool,
 ) -> Unit {
   if pinned {
     bnds.push(@optim.Bound::fixed(0.0))
-    fixed.push(true)
+    fixed_mask.push(true)
   } else {
     bnds.push(@optim.Bound::range(0.0, LASSO_UPPER))
-    fixed.push(false)
+    fixed_mask.push(false)
   }
 }
 
