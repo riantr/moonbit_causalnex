@@ -256,10 +256,10 @@ scan also covers the unpacked `moonbitlang/x` dependency, which contributes
 six more findings that belong to the dependency and not to this repository.
 
 The scanned-file count is the same on every run, but the *discovered* count
-moves with the working tree: the tool counts its own output files, so a
-scan that runs next to a previous report discovers a few more files than the
-one before it. The counts in this section are therefore from a scan of a
-clean tree.
+moves with the working tree: the tool counts its own output files, and the
+shell redirection creates them before the scan starts, so a scan always
+discovers a few files more than the tree holds. The 116 scanned files and
+the 2 findings are stable.
 
 Both findings that belong to this repository are in the Python verification
 harness, not in the ported library. `verify/dynotears_fidelity.py` and
