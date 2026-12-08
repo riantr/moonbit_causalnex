@@ -142,9 +142,16 @@ to `_build/qa/lunaflow/` (a build directory, so not part of the repository).
 
 **Coverage.** Only the first 600 functions in file order got a control-flow
 graph; 815 functions have no CFG and therefore cannot produce a CFG finding.
-313 statements are outside the modelled subset. Level 2 (abstract
-interpretation) and level 3 (contract verification) were not requested, so
-`vcs_proved`, `vcs_failed` and `slices` are all zero.
+313 statements are outside the modelled subset, and the frontend understands
+97.6 % of the statements it reads. Level 2 (abstract interpretation) and
+level 3 (contract verification) were not requested, so `vcs_proved`,
+`vcs_failed` and `slices` are all zero.
+
+The run is not truncated at package level: every one of the 29 packages got
+its own 100 000-step budget for the whole package, none of them was reached,
+and all 1415 functions were entered. The limit that bites is the *per
+function* budget of 2000 steps, which is what the 71 `BUDGET-EXCEEDED`
+findings come from.
 
 **Findings.** 138 in total, in three groups:
 
@@ -196,8 +203,9 @@ The remaining `TAINT-INDEX-RANGE` findings (warning, confidence 0.5) are
 explicitly "the observed index was inside the array, so no out-of-bounds
 access was witnessed".
 
-All the figures in this section were produced by the run against the tagged
-tree and reproduced unchanged on a second run.
+All the figures in this section were reproduced unchanged on every later run:
+against the tagged tree, and against the current tree after the `push_bound`
+rename, with the same 138 findings in the same places.
 
 ## 3. `riantr/LunaShield@latest`
 
