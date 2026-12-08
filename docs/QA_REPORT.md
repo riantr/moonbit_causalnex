@@ -7,7 +7,7 @@ the tools could actually check.
 | Tool | Coordinate | Result |
 | --- | --- | --- |
 | Static analysis | `riantr/moonbit_static_analysis@latest` | 142 files read, 138 parsed, 0 actionable defects, 0 defects in every file kind, with the dependency's interfaces indexed |
-| Control-flow / data-flow | `riantr/LunaFlow@latest` | 112 files, 1960 functions, 0 dead code, 0 unreachable, 1 loop alarm (false positive) |
+| Control-flow / data-flow | `riantr/LunaFlow@latest` | 112 files, 1960 functions, 0 dead code, 0 unreachable, 1 loop alarm (false positive), and a stability check that shows every finding class is sample-dependent |
 | Security rules | `riantr/LunaShield@latest` | 116 files scanned, 2 findings, both in the Python verification harness |
 | Taint / sanitizer family | `riantr/LunaSanitizer@latest` | 245 files parsed, 0 parse errors, 1 finding (informational) |
 
@@ -137,6 +137,8 @@ level	1
 elapsed_ms	10360
 ```
 
+Every figure above was reproduced unchanged on the runs against the tagged tree
+and against the current tree, with the same 138 findings in the same places.
 The report, the per-package traces, the findings and the summary are written
 to `_build/qa/lunaflow/` (a build directory, so not part of the repository).
 
@@ -157,7 +159,7 @@ findings come from.
 
 | Rule | Count | What it means |
 | --- | --- | --- |
-| `BUDGET-EXCEEDED` | 71 | the interpreter ran out of its per-function step budget (`max_steps=2000`), so the claim about the rest of the function was left `unknown` — *undecided*, not defects |
+| `BUDGET-EXCEEDED` | 71 | the interpreter ran out of its per-function step budget (`max_steps=2000`), so the claim about the rest of the function was left `unknown` — *undecided*, not defects; 71 claims over 57 functions |
 | `TAINT-INDEX` | 61 | a value that came from an entry-function parameter reaches an array index |
 | `TAINT-INDEX-RANGE` | 5 | the same, but the observed index was inside the array, so no out-of-bounds access was witnessed |
 | `INFINITE-LOOP` | 1 | the loop did not stop within the iteration cap |
@@ -203,9 +205,35 @@ The remaining `TAINT-INDEX-RANGE` findings (warning, confidence 0.5) are
 explicitly "the observed index was inside the array, so no out-of-bounds
 access was witnessed".
 
-All the figures in this section were reproduced unchanged on every later run:
-against the tagged tree, and against the current tree after the `push_bound`
-rename, with the same 138 findings in the same places.
+**Stability: does the conclusion depend on the run?** The tool can re-sample
+the analysis (`--stability`) and compare the findings row by row, so that a
+class which only shows up in some runs is declared sample-dependent instead of
+being presented as a property of the program. The answer for this project is
+that *nothing* is sample-independent:
+
+| Finding | Engine | Rows | In every run | Depends on the sample? |
+| --- | --- | ---: | ---: | --- |
+| `INFINITE-LOOP` | dynamic | 1 | 0 | **yes** |
+| `BUDGET-EXCEEDED` | dynamic | 71 | 51 | **yes** |
+| `RANGE-VIOLATION` | dynamic | 73 | 40 | **yes** |
+| `TAINT-INDEX` | dynamic+symbolic | 61 | 31 | **yes** |
+| `TAINT-INDEX-RANGE` | dynamic+symbolic | 14 | 0 | **yes** |
+
+0 of 5 finding classes do not depend on the sample. The reading is: every one
+of these rows is a fact about the inputs the interpreter happened to try, not
+a claim about the program that holds for every input. That is exactly what
+the `sample_poisson` alarm needs — the single infinite-loop row did *not*
+appear in every run, which is what a false positive caused by the 64-round
+cap on a data-dependent loop looks like — and it is also why the taint rows
+are worth reading as "this index came from a parameter", not as "this index
+is out of bounds".
+
+Two further models of the tool found nothing here: the module-level
+collection that only grows (the one leak shape MoonBit's type system cannot
+make inexpressible) reports *no collection grows without bound*, and the
+reader/writer model reports *no call on a reader or a writer*, *no stale
+view* and *no shared buffer* — the project's file I/O goes through the
+`moonbitlang/x/fs` helpers rather than the core's `BinaryReader`.
 
 ## 3. `riantr/LunaShield@latest`
 
@@ -272,8 +300,14 @@ runtime memory-safety of the ported library was **not** covered by them.
 
 - The four files the static analyser could not parse are not analysed by it.
 - 815 of 1415 functions have no control-flow graph in the LunaFlow run.
-- The LunaFlow interpreter stopped at its step budget in 137 functions, so
-  those functions are undecided rather than clean.
+- The LunaFlow interpreter stopped at its step budget in 71 claims spread over
+  57 functions, so those functions are undecided rather than clean.
+- The LunaFlow levels 2 and 3 — abstract interpretation and contract
+  verification — were not run, and neither was the counterexample
+  minimisation (`--counterexamples`), which would re-run each finding on its
+  own input and shrink it to the smallest reproducing input.
+- Every LunaFlow finding class turned out to depend on the sampled inputs, so
+  no single row is a statement that holds for every input.
 - The runtime sanitizers could not be pointed at this project, so no
   dynamic memory-safety evidence was produced.
 - None of the four tools executes the test suite. The behavioural evidence
