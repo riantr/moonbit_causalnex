@@ -8,7 +8,7 @@ the tools could actually check.
 | --- | --- | --- |
 | Static analysis | `riantr/moonbit_static_analysis@latest` | 142 files read, 138 parsed, 0 actionable defects, 0 defects in every file kind, with the dependency's interfaces indexed |
 | Control-flow / data-flow | `riantr/LunaFlow@latest` | 112 files, 1960 functions, 0 dead code, 0 unreachable, 1 loop alarm (false positive), and a stability check that shows every finding class is sample-dependent |
-| Security rules | `riantr/LunaShield@latest` | 116 files scanned, 2 findings, both in the Python verification harness, and unchanged with the taint analysis switched on |
+| Security rules | `riantr/LunaShield@latest` | 117 files scanned, 0 findings, 0 rules fired, and 0 findings again with the taint analysis on |
 | Taint / sanitizer family | `riantr/LunaSanitizer@latest` | 245 files parsed, 0 parse errors, 1 finding (informational) |
 
 The tools are independent of the test suite: a green `moon check --deny-warn`
@@ -237,17 +237,82 @@ view* and *no shared buffer* — the project's file I/O goes through the
 
 ## 3. `riantr/LunaShield@latest`
 
+The scan is clean:
+
 ```
 LunaShield 0.4.8
-files: 116 scanned, 281 skipped, 2 raw hits
-findings: 2 (critical 0, high 2, medium 0, low 0, info 0)
-verify/dynotears_fidelity.py:55:5 PY002 [high] Dynamic code execution via exec()
-verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
+files: 117 scanned, 282 skipped, 0 raw hits
+findings: 0 (critical 0, high 0, medium 0, low 0, info 0)
 warnings: 0
 ```
 
-The exit code is 1 because the tool's gate is `--fail-on high` and there are
-two high findings; that is the gate reporting, not a crash.
+and it stays clean with the taint analysis switched on as well
+(`--taint report` and `--taint strict` both report 0 findings and 0 rules
+fired, exit 0).
+
+### What the scan used to report
+
+Two earlier runs reported one high finding each, both `PY002` *dynamic code
+execution via exec()*:
+
+```
+verify/dynotears_fidelity.py:55:5 PY002 [high] Dynamic code execution via exec()
+verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
+```
+
+They were in the Python verification harness, not in the ported library. Both
+scripts parsed the *upstream* `tests/conftest.py` with `ast`, extracted one
+fixture function and `exec`ed it, because a function has to be materialised
+before it can be called. The code that was executed was a trusted, local,
+pinned file — the upstream test suite of the project being ported — and not
+anything that came from a user, so the findings were true positives for the
+rule and false positives for the risk.
+
+The three taint modes disagreed about them, which is worth recording:
+
+| Mode | Findings | What it does |
+| --- | --- | --- |
+| `--taint off` | 2, both at high confidence | the rule fires on the `exec` call itself |
+| `--taint report` | 2, one of them at low confidence | the source-to-sink path is looked for inside the function; one of the two is not confirmed |
+| `--taint strict` | 1 | the hit the analysis *refutes* is pruned, so only `objective_sensitivity.py:43:5` survived |
+
+The two call sites were structurally identical —
+`exec(compile(ast.Module(body=[fn], type_ignores=[]), str(CONFTEST), "exec"), ns)`
+— so the difference between them was not a difference in the code. The model
+matches by variable name in source order, without path sensitivity.
+
+### How they were fixed
+
+Not by suppressing them. The tool offers an inline `sast-ignore` directive
+for that, and it was not used: a suppression would have hidden the shape of
+the harness from every future scan.
+
+The upstream fixtures are pure literal data — a dict of `np.array([...])` —
+so there was no reason to run them at all. `verify/upstream_fixtures.py` now
+parses the upstream `conftest.py` with `ast` and lifts the numbers straight
+out of the source, and `verify/dynotears_fidelity.py` and
+`verify/objective_sensitivity.py` use it. No upstream code runs any more, so
+the harness cannot be talked into executing anything, and there is nothing
+left for the rule to fire on.
+
+The one statement in the fixtures that is not a plain literal — the assembly
+of `Y` in the third fixture, which concatenates two literal arrays row by row
+— is recognised explicitly, and anything else raises `FixtureShapeError`
+rather than being executed. A change upstream therefore shows up as a loud
+failure instead of a silent drift.
+
+### Evidence that the fix changed nothing but the finding
+
+- The fixture data is **byte-identical** to what the `exec` loader produced,
+  for all three fixtures and all four arrays each: same keys, same shapes,
+  same `float64` dtype, same bytes (`W`, `A`, `X`, `Y`; `Y` of the third
+  fixture is the assembled `(50, 15)` one).
+- The DYNOTEARS fidelity numbers are unchanged: p1 `max abs dev = 0.025081`
+  with `4.98 %` on the significant edges, p2 the same 52 edges on both sides
+  with `max abs dev = 0.062536`, p3 `max abs dev = 0.336385`.
+- The cross-language harness still matches 8 of 8 cases.
+- `verify/objective_sensitivity.py` still reports 38 edges for both
+  objectives and a maximum difference of `0.004139`.
 
 The tool takes the tree to scan as a single positional argument, so
 `moonx riantr/LunaShield@latest <path> --exclude .repos` is the form to use
@@ -255,63 +320,13 @@ when the dependency cache in `.repos/` is present. Without that exclusion the
 scan also covers the unpacked `moonbitlang/x` dependency, which contributes
 six more findings that belong to the dependency and not to this repository.
 
-The scanned-file count is the same on every run, but the *discovered* count
-moves with the working tree: the tool counts its own output files, and the
-shell redirection creates them before the scan starts, so a scan always
-discovers a few files more than the tree holds. The 116 scanned files and
-the 2 findings are stable.
+The scanned-file count is stable, but the *discovered* count moves with the
+working tree: the tool counts its own output files, and the shell redirection
+creates them before the scan starts, so a scan always discovers a few files
+more than the tree holds.
 
-Both findings that belong to this repository are in the Python verification
-harness, not in the ported library. `verify/dynotears_fidelity.py` and
-`verify/objective_sensitivity.py` parse the *upstream* `tests/conftest.py`
-with `ast`, extract one fixture function and `exec` it, because a function
-has to be materialised to be called. The code that is executed is a trusted,
-local, pinned file — the upstream test suite of the project being ported —
-and not anything that came from a user. This is a true positive for the rule
-and a false positive for the risk.
-
-The MoonBit sources themselves produced no finding: no weak hash, no FFI
+The MoonBit sources themselves never produced a finding: no weak hash, no FFI
 boundary, no path traversal, no dynamic execution.
-
-**With the taint analysis switched on.** The tool can confirm a rule by
-looking for a source-to-sink path inside one function (`--taint report`), and
-it can prune the hits the analysis refutes (`--taint strict`). The three
-modes give three different answers for the same two call sites:
-
-| Mode | Findings | What it does |
-| --- | --- | --- |
-| `--taint off` | 2, both at high confidence | the rule fires on the `exec` call itself |
-| `--taint report` | 2, one of them at low confidence | the source-to-sink path is looked for inside the function; one of the two is not confirmed |
-| `--taint strict` | 1 | the hit the analysis *refutes* is pruned, so only `objective_sensitivity.py:43:5` survives |
-
-```
-LunaShield 0.4.8
-files: 116 scanned, 286 skipped, 2 raw hits
-findings: 2 (critical 0, high 2, medium 0, low 0, info 0)
-verify/dynotears_fidelity.py:55:5 PY002 [high] Dynamic code execution via exec() (confidence: low)
-verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
-
-LunaShield 0.4.8
-files: 116 scanned, 281 skipped, 2 raw hits
-findings: 1 (critical 0, high 1, medium 0, low 0, info 0)
-verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
-```
-
-The two call sites are structurally identical —
-`exec(compile(ast.Module(body=[fn], type_ignores=[]), str(CONFTEST), "exec"), ns)`
-— so the difference between them is not a difference in the code. The model
-matches by variable name in source order, without path sensitivity, so what
-changed is how it sees the two functions, not what the two functions do. In
-both of them the executed code is the same trusted local file.
-
-The exit code is 1 in every mode, because the gate is `--fail-on high` and a
-high finding survives.
-
-The tool also documents an inline `sast-ignore` directive that suppresses a
-hit in the source. It is deliberately not used for these two calls: a
-suppression would hide the shape of the harness from every future scan,
-whereas the finding is the honest record that a harness `exec`s a file it
-parsed.
 
 ## 4. `riantr/LunaSanitizer@latest`
 
@@ -370,11 +385,10 @@ runtime memory-safety of the ported library was **not** covered by them.
 | `src/dynotears/dynotears.mbt`: the parameter `fixed` of `push_bound` is now `fixed_mask` | it shadowed the constructor `@optim.Bound::fixed` inside the function, which is both a readability problem and the one actionable finding the static analyser reported |
 | `verify/reference.py`, `verify/dynotears_fidelity.py`, `verify/objective_sensitivity.py`: the upstream Python tree is now read from the `CAUSALNEX_ROOT` environment variable | the scripts carried a machine absolute path, so the harness only ran on the machine that wrote it |
 | `verify/compare.py`: the reference interpreter is now read from the `CAUSALNEX_PYTHON` environment variable | same reason |
+| `verify/upstream_fixtures.py`: the upstream DYNOTEARS fixtures are read out of the upstream source with `ast` instead of being `exec`ed | the two `PY002` findings of section 3; the fixtures are literal data, so nothing needed to be executed |
 | `.gitignore`: `.repos/` and `*.mbti` | the dependency cache `moonx` unpacks and the interface files the toolchain generates are build artefacts, not sources |
 
-The two `PY002` findings in section 3 were left in place: the `exec` call is
-how the harness materialises a fixture function from the upstream `conftest.py`,
-the code it runs is a trusted local file, and suppressing the finding would
-hide the shape of the harness rather than fix anything. The tool offers an
-inline `sast-ignore` directive for reviewed hits; it was not used, for the
-same reason.
+The two `PY002` findings in section 3 were fixed, not suppressed: the
+upstream fixture data is now read out of its source instead of being
+executed, and the scan reports nothing. The inline `sast-ignore` directive
+the tool offers was not used.

@@ -73,6 +73,12 @@ python verify\dynotears_fidelity.py _dump.txt
 It reports, per fixture, the edges that only one side found and the largest
 absolute and relative deviation of the significant edges.
 
+The fixture data comes from the upstream `tests/conftest.py`, and it is
+*read* there, not run: `verify/upstream_fixtures.py` parses the file with
+`ast` and lifts the literal arrays out of it, so the harness never executes
+upstream code. The numbers are byte-identical to the ones the upstream
+fixtures produce.
+
 The deviations are not a defect that can be removed: the objective of
 `NOTEARS` and `DYNOTEARS` is not convex, and the two implementations follow
 different trajectories through it. The *structure* the port learns is the

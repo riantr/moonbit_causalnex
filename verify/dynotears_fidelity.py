@@ -18,7 +18,6 @@ Usage:
 
 from __future__ import annotations
 
-import ast
 import os
 import sys
 from pathlib import Path
@@ -35,25 +34,20 @@ CAUSALNEX_ROOT = Path(
 )
 if str(CAUSALNEX_ROOT) not in sys.path:
     sys.path.insert(0, str(CAUSALNEX_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from causalnex.structure.dynotears import _reshape_wa  # noqa: E402
+from upstream_fixtures import load_dynotears_fixture  # noqa: E402
 
-CONFTEST = CAUSALNEX_ROOT / "tests" / "conftest.py"
 FIXTURES = ("p1", "p2", "p3")
 
 
 def load_fixture(name: str) -> dict:
-    """Call the `data_dynotears_<name>` fixture of the upstream test suite."""
-    tree = ast.parse(CONFTEST.read_text(encoding="utf-8"))
-    fn = next(
-        n
-        for n in tree.body
-        if isinstance(n, ast.FunctionDef) and n.name == "data_dynotears_" + name
-    )
-    fn.decorator_list = []
-    namespace = {"np": np, "Dict": dict}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), str(CONFTEST), "exec"), namespace)
-    return namespace["data_dynotears_" + name]()
+    """The `data_dynotears_<name>` fixture of the upstream test suite.
+
+    The fixture is read out of the upstream source, not executed.
+    """
+    return load_dynotears_fixture(CAUSALNEX_ROOT, name)
 
 
 def learn(X: np.ndarray, Xlags: np.ndarray, bnds, d: int, p: int):

@@ -9,7 +9,6 @@ choice also brings the port closer to the Python implementation.
 
 Usage: python verify/objective_sensitivity.py
 """
-import ast
 import os
 import sys
 from pathlib import Path
@@ -25,23 +24,18 @@ CAUSALNEX_ROOT = Path(
     os.environ.get("CAUSALNEX_ROOT", r"D:\src\MiniMax\Projects\CausalInference\causalnex")
 )
 sys.path.insert(0, str(CAUSALNEX_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from causalnex.structure.dynotears import _reshape_wa  # noqa: E402
-
-CONFTEST = CAUSALNEX_ROOT / "tests" / "conftest.py"
+from upstream_fixtures import load_dynotears_fixture  # noqa: E402
 
 
 def load_fixture(name):
-    tree = ast.parse(CONFTEST.read_text(encoding="utf-8"))
-    fn = next(
-        n
-        for n in tree.body
-        if isinstance(n, ast.FunctionDef) and n.name == "data_dynotears_" + name
-    )
-    fn.decorator_list = []
-    ns = {"np": np, "Dict": dict}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), str(CONFTEST), "exec"), ns)
-    return ns["data_dynotears_" + name]()
+    """The `data_dynotears_<name>` fixture of the upstream test suite.
+
+    The fixture is read out of the upstream source, not executed.
+    """
+    return load_dynotears_fixture(CAUSALNEX_ROOT, name)
 
 
 def learn(X, Xlags, d, p, use_sum_of_squares):
