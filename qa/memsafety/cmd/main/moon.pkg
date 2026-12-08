@@ -1,0 +1,13 @@
+// cmd/main -- the memory-safety harness executable.
+import {
+  "riantr/LunaSanitizer/src/asan",
+  "riantr/moonbit_causalnex/src/data",
+  "riantr/moonbit_causalnex/src/dynotears",
+  "riantr/moonbit_causalnex/src/estimator",
+  "riantr/moonbit_causalnex/src/io",
+  "riantr/moonbit_causalnex/src/notears",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

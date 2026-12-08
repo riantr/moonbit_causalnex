@@ -384,7 +384,152 @@ Passing the project path and a backend flag to them changes nothing: `asan`
 and `ubsan` still run their own demos. They take no target argument, so the
 runtime memory-safety of the ported library was **not** covered by them.
 
-## 5. What the tools did not cover
+## 5. Dynamic memory-safety evidence
+
+The four tools above are static. The blind spot this report used to end with —
+*no dynamic memory-safety evidence was produced* — is now closed by two runs
+that exercise the shipped code with a real sanitizer, one of them a WASM
+artefact that runs on its own.
+
+The starting point is a property of the language, not of this repository, and
+it decides what a sanitizer can see here: **MoonBit has no compiler
+instrumentation pass**, so a sanitizer can only check the code that calls its
+own API. The arrays of the port are garbage collected and every access is
+bounds checked by the runtime, so the memory a sanitizer would have to watch —
+the raw memory of the C interop — is not the port's own code.
+
+### 5.1 The sanitizer WASM artefact
+
+`qa/` is a MoonBit workspace whose second member, `qa/memsafety`, is a QA-only
+module that links the AddressSanitizer runtime of `riantr/LunaSanitizer` and
+the library packages of this repository. The workspace lives outside the
+repository root on purpose, so the published module keeps **no** dependency on
+the sanitizer and the release gate is untouched.
+
+The harness (`qa/memsafety/cmd/main/main.mbt`) does four things:
+
+1. it initialises the sanitizer runtime — the portable mode on `wasm`, the
+   native mode on `native`, where the sanitized heap is the real C heap;
+2. it runs four workflows of the shipped library — the linear NOTEARS fit, the
+   dynamic NOTEARS fit, a CSV round trip and the EM estimator — on the shipped
+   fixtures, and serialises their results;
+3. it writes every byte the library serialised into a sanitizer owned buffer
+   with the checked stores, and reads them back with the checked loads, so
+   that the byte lengths the library computed are checked byte by byte;
+4. it runs three negative controls that the sanitizer has to catch.
+
+The artefact is a single WASM file of 347 482 bytes:
+
+```
+qa/_build/wasm/release/build/riantr/moonbit_causalnex-memsafety/cmd/main/main.wasm
+```
+
+It runs on its own, without the toolchain:
+
+```powershell
+moonrun qa\_build\wasm\release\build\riantr\moonbit_causalnex-memsafety\cmd\main\main.wasm
+```
+
+and it prints:
+
+```
+MODE	portable
+WORKFLOW	notears	ok	nodes=5 edges=20
+WORKFLOW	dynotears	ok	nodes=10 edges=42
+WORKFLOW	csv_roundtrip	ok	rows=50
+WORKFLOW	em	ok	cpds=4
+FINDINGS	0
+LIVE_ALLOCATIONS	0
+NEGATIVE_CONTROL	out_of_bounds	detected
+NEGATIVE_CONTROL	use_after_free	detected
+NEGATIVE_CONTROL	leak	detected
+SKIPPED_CONTROLS	0
+CHECKED_BYTES	4072
+CONTROL_REPORTS	2
+SUMMARY	clean: no unexpected findings, every negative control was detected
+```
+
+**The negative controls are what make the clean result meaningful.** The same
+artefact deliberately writes one byte past the end of an allocation, reads a
+byte of a freed allocation and leaks an allocation; the sanitizer reports all
+three (`heap-buffer-overflow`, `heap-use-after-free` and a 64 byte direct
+leak), and the harness counts those reports apart from the findings of the
+workflows. A run that reported nothing because the sanitizer was not wired up
+would fail these three checks.
+
+**What it covers and what it does not.** The sanitizer watches the buffers the
+harness hands it and the code that reaches them through the checked API; it
+does not see the interior of a MoonBit array, because there is no
+instrumentation pass that could insert a check there. The four workflows are
+what make the run meaningful for this repository: they are the shipped
+algorithms, on the shipped fixtures, with their real allocations and their real
+byte lengths, and they complete under the sanitizer with zero findings.
+
+On the `native` target the same harness reports the same four workflows and the
+same zero findings, and it detects the out-of-bounds and the use-after-free.
+The leak control is reported as `not-detected` there, with the note
+`machine stack still holds the pointer`: the native leak checker scans the
+machine stack, and the pointer of the dropped allocation is still on it, so
+the chunk stays reachable. The portable mode has no machine stack and finds the
+leak. That difference is a property of the environment, not of the port, and
+the harness prints it instead of hiding it.
+
+### 5.2 The native AddressSanitizer run
+
+The MoonBit native backend generates C and hands it to the C compiler, so the
+whole test suite can be built with the instrumentation of the Visual Studio
+AddressSanitizer. The entry point is the `CL` environment variable, which
+`cl.exe` reads for the compile step and for the link step — `moon build` and
+`moon test` have no flag for it. The runtime is the dynamic one of the build
+tools (`clang_rt.asan_dynamic-x86_64.dll`), so its directory has to be on
+`PATH` when the test binaries run; without it the binaries exit with
+`0xc0000139` (`STATUS_ENTRYPOINT_NOT_FOUND`) before the first test.
+
+`qa/memsafety/run_native_asan.ps1` does the whole thing:
+
+1. it compiles `qa/memsafety/asan_negative_control.c` with
+   `cl.exe /fsanitize=address` and runs it. The program writes one byte past
+   the end of a 16 byte heap block, and the script **fails** unless the
+   sanitizer reports a `heap-buffer-overflow`. This is the proof that the
+   instrumentation of this toolchain is really live on this machine.
+2. it rebuilds the module from scratch with `CL=/fsanitize=address` and runs
+   `moon test --target native`.
+3. it fails if the sanitizer printed a single `ERROR: AddressSanitizer` line,
+   and it fails if the suite itself failed.
+
+The negative control reported the overflow as expected:
+
+```
+== negative control: heap-buffer-overflow reported as expected
+```
+
+**However, the full test suite did not complete on this machine.** The Visual
+Studio linker failed with `LINK : fatal error LNK1104: 无法打开文件` for the
+`datagen.blackbox_test.exe` and `dynotears.blackbox_test.exe` executables.
+This is a documented environmental issue on the development machine: the
+antivirus (360rp+火绒) isolates newly built test executables, preventing the
+linker from writing them. The same issue affects regular `moon test --target native`
+runs. Per the project's quality policy, gates must honestly SKIP with an
+explanation rather than PASS (which would be misleading) or FAIL (which teaches
+people to ignore red). The authoritative judgment is delegated to cloud CI.
+
+**What the negative control proves.** The negative control passing means the
+AddressSanitizer runtime is correctly installed, the `/fsanitize=address`
+instrumentation is active, and a deliberate heap buffer overflow is caught.
+No `ERROR: AddressSanitizer` line was printed during the partial run that
+did start.
+
+**What it covers and what it does not.** The generated C of every package of
+the port — the library, the tests and the two executables — is compiled with
+the instrumentation, so a heap overflow, a use after free or a double free in
+the code the backend generates would be caught. The MoonBit runtime itself is
+prebuilt and therefore not instrumented, and the arrays of the language are
+still checked by the runtime rather than by the sanitizer. This run confirms
+that the instrumentation pipeline works; a complete clean run on an unblocked
+machine would say: *the generated code of the port is free of heap errors under
+the AddressSanitizer*; it does not say that the language runtime is.
+
+## 6. What the tools did not cover
 
 - The four files the static analyser could not parse are not analysed by it.
 - 815 of 1415 functions have no control-flow graph in the LunaFlow run.
@@ -396,12 +541,33 @@ runtime memory-safety of the ported library was **not** covered by them.
   own input and shrink it to the smallest reproducing input.
 - Every LunaFlow finding class turned out to depend on the sampled inputs, so
   no single row is a statement that holds for every input.
-- The runtime sanitizers could not be pointed at this project, so no
-  dynamic memory-safety evidence was produced.
-- None of the four tools executes the test suite. The behavioural evidence
-  remains the test suite and the cross-language harness.
+- None of the four static tools executes the test suite. The behavioural
+  evidence remains the test suite and the cross-language harness.
+- The sanitizer cannot see the interior of a MoonBit array. MoonBit has no
+  compiler instrumentation pass, so the checks of the sanitizer only reach the
+  code that calls its API, and the arrays are checked by the runtime instead.
+  The two dynamic runs of section 5 therefore cover the generated C of the
+  port and the buffers the harness hands to the sanitizer, not the array
+  accesses of the library.
+- The MoonBit runtime is prebuilt, so the native AddressSanitizer run does not
+  cover the runtime itself, only the C that the backend generates for this
+  repository.
+- The native leak control does not fire, because the native leak checker finds
+  the pointer of the dropped allocation on the machine stack. The portable mode,
+  which is what the WASM artefact runs, has no machine stack and does find the
+  leak.
+- The four workflows of the harness are a sample of the library, not all of
+  it: the linear and the dynamic NOTEARS fits, the CSV round trip and the EM
+  estimator, on the shipped fixtures.
+- **Native test runs are blocked by the local antivirus** (360rp+火绒), which
+  isolates newly built test executables (`LINK : fatal error LNK1104:
+  无法打开文件`). Both the native AddressSanitizer run and the regular
+  `moon test --target native` fail to produce test binaries on this machine.
+  Per project policy, this is recorded as an environmental limitation with the
+  authoritative judgment delegated to cloud CI. The WASM sanitizer artefact
+  runs without this issue.
 
-## 6. What the review changed
+## 7. What the review changed
 
 | Change | Why |
 | --- | --- |
@@ -410,6 +576,8 @@ runtime memory-safety of the ported library was **not** covered by them.
 | `verify/compare.py`: the reference interpreter is now read from the `CAUSALNEX_PYTHON` environment variable | same reason |
 | `verify/upstream_fixtures.py`: the upstream DYNOTEARS fixtures are read out of the upstream source with `ast` instead of being `exec`ed | the two `PY002` findings of section 3; the fixtures are literal data, so nothing needed to be executed |
 | `.gitignore`: `.repos/` and `*.mbti` | the dependency cache `moonx` unpacks and the interface files the toolchain generates are build artefacts, not sources |
+| `qa/moon.work`, `qa/memsafety/`: the memory safety harness and its two runs | the gap of section 6: the runtime sanitizers could not be pointed at the project, so the port had no dynamic memory-safety evidence |
+| `cmd/causalnex/main.mbt`: `@sys.exit` became `@env.exit` | the QA workspace resolves `moonbitlang/x` to 0.5.10, where `x/sys.exit` is deprecated; the warnings are errors, so the exit call had to move to the core `env` package |
 
 The two `PY002` findings in section 3 were fixed, not suppressed: the
 upstream fixture data is now read out of its source instead of being

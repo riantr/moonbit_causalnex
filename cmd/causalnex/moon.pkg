@@ -4,7 +4,7 @@
 /// tested without going through a process.
 import {
   "riantr/moonbit_causalnex/src/cli",
-  "moonbitlang/x/sys",
+  "moonbitlang/core/env",
 }
 
 pkgtype(kind: "executable")

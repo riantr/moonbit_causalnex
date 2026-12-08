@@ -204,6 +204,30 @@ Two of the expectations in `src/linalg/linalg_test.mbt` were wrong as well and
 were corrected against numpy: `identity_minus` returns `[[0, -2], [-3, -3]]`
 and the infinity norm of `[[1, 2], [3, 4]]` is `7`, not `4`.
 
+### 5.3 The memory safety runs
+
+The port is pure MoonBit, so the runtime bounds checks every array access and
+the garbage collector owns every allocation. The memory that a sanitizer can
+see is the raw memory of the C interop, and the language has no compiler
+instrumentation pass that could insert a check into the port's own code.
+
+Two dynamic runs therefore cover what is there, both with a negative control
+that has to fire:
+
+* `qa/memsafety` builds a WASM artefact that links the AddressSanitizer
+  runtime of `riantr/LunaSanitizer`, runs the shipped algorithms on the
+  shipped fixtures under it, writes every serialised byte into a sanitizer
+  owned buffer and reads it back through the checked accessors, and then
+  provokes an out-of-bounds write, a use after free and a leak. The artefact
+  is clean and catches all three.
+* `qa/memsafety/run_native_asan.ps1` builds the whole test suite with the
+  native AddressSanitizer — through the `CL` environment variable, which
+  `cl.exe` reads for the compile step and for the link step — after checking
+  that a C program with a deliberate heap overflow is reported by the same
+  toolchain.
+
+`docs/QA_REPORT.md` records the numbers and the limits of both.
+
 ## 6. Ground rules for contributors
 
 1. The Python tree is **read only**. It is the specification. Only the

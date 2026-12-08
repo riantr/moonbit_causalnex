@@ -44,6 +44,7 @@ and may reuse causalnex's own upstream data as the input.
 | `cmd/verify` | cross-language verification executable | — (new) |
 | `cmd/causalnex` | the user facing command line tool | — (new) |
 | `verify/` | Python reference + comparator | — (new) |
+| `qa/memsafety` | the memory safety harness and the sanitizer runs | — (new) |
 
 See `docs/PORT_OVERVIEW.md` for the verification strategy and the list of
 deliberate deviations from the Python implementation.
@@ -104,6 +105,31 @@ To measure how closely the port reproduces the Python `DYNOTEARS`:
 moon run --target native cmd/verify -- dynotears_dump > _dump.txt
 python verify\dynotears_fidelity.py _dump.txt
 ```
+
+## Memory safety runs
+
+The `qa/` directory is a MoonBit workspace, not a package of this module. Its
+second member, `qa/memsafety`, is a QA-only module that links the
+AddressSanitizer runtime of `riantr/LunaSanitizer` and the library packages of
+this repository, so the published module keeps no dependency on the sanitizer
+and the release gate is unchanged.
+
+```powershell
+powershell -File qa\memsafety\run_wasm_sanitizer.ps1   # the sanitizer WASM artefact
+powershell -File qa\memsafety\run_native_asan.ps1       # the native AddressSanitizer run
+```
+
+The workspace resolves `moonbitlang/x` to 0.5.10 (the sanitizer depends on it),
+while the published module pins 0.5.5. `moon check --deny-warn` has to be clean
+in both graphs.
+
+The native run injects the instrumentation through the `CL` environment
+variable, which `cl.exe` reads for the compile step and for the link step.
+The AddressSanitizer runtime is the dynamic one of the Visual Studio build
+tools, so its directory has to be on `PATH` when the test binaries run — the
+script does that. The script also compiles `qa/memsafety/asan_negative_control.c`
+and requires the sanitizer to report its deliberate overflow, so a clean run of
+the suite cannot be mistaken for a run without instrumentation.
 
 ## Python reference environment
 

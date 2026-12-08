@@ -23,3 +23,6 @@ Thumbs.db
 
 # The bytecode cache of the Python verification harness.
 __pycache__/
+
+# The logs and the compiled negative control of the memory safety harness.
+qa/memsafety/out/
