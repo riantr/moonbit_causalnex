@@ -8,7 +8,7 @@ the tools could actually check.
 | --- | --- | --- |
 | Static analysis | `riantr/moonbit_static_analysis@latest` | 142 files read, 138 parsed, 0 actionable defects, 0 defects in every file kind, with the dependency's interfaces indexed |
 | Control-flow / data-flow | `riantr/LunaFlow@latest` | 112 files, 1960 functions, 0 dead code, 0 unreachable, 1 loop alarm (false positive), and a stability check that shows every finding class is sample-dependent |
-| Security rules | `riantr/LunaShield@latest` | 116 files scanned, 2 findings, both in the Python verification harness |
+| Security rules | `riantr/LunaShield@latest` | 116 files scanned, 2 findings, both in the Python verification harness, and unchanged with the taint analysis switched on |
 | Taint / sanitizer family | `riantr/LunaSanitizer@latest` | 245 files parsed, 0 parse errors, 1 finding (informational) |
 
 The tools are independent of the test suite: a green `moon check --deny-warn`
@@ -238,18 +238,28 @@ view* and *no shared buffer* — the project's file I/O goes through the
 ## 3. `riantr/LunaShield@latest`
 
 ```
-LunaShield 0.4.7
-files: 116 scanned, 303 skipped, 2 raw hits
+LunaShield 0.4.8
+files: 116 scanned, 281 skipped, 2 raw hits
 findings: 2 (critical 0, high 2, medium 0, low 0, info 0)
 verify/dynotears_fidelity.py:55:5 PY002 [high] Dynamic code execution via exec()
 verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
+warnings: 0
 ```
+
+The exit code is 1 because the tool's gate is `--fail-on high` and there are
+two high findings; that is the gate reporting, not a crash.
 
 The tool takes the tree to scan as a single positional argument, so
 `moonx riantr/LunaShield@latest <path> --exclude .repos` is the form to use
 when the dependency cache in `.repos/` is present. Without that exclusion the
 scan also covers the unpacked `moonbitlang/x` dependency, which contributes
 six more findings that belong to the dependency and not to this repository.
+
+The scanned-file count is the same on every run, but the *discovered* count
+moves with the working tree: the tool counts its own output files, so a
+scan that runs next to a previous report discovers a few more files than the
+one before it. The counts in this section are therefore from a scan of a
+clean tree.
 
 Both findings that belong to this repository are in the Python verification
 harness, not in the ported library. `verify/dynotears_fidelity.py` and
@@ -262,6 +272,31 @@ and a false positive for the risk.
 
 The MoonBit sources themselves produced no finding: no weak hash, no FFI
 boundary, no path traversal, no dynamic execution.
+
+**With the taint analysis switched on.** The tool can confirm a rule by
+looking for a source-to-sink path inside one function (`--taint report`). It
+changes nothing about the findings and lowers the confidence on one of the
+two:
+
+```
+LunaShield 0.4.8
+files: 116 scanned, 286 skipped, 2 raw hits
+findings: 2 (critical 0, high 2, medium 0, low 0, info 0)
+verify/dynotears_fidelity.py:55:5 PY002 [high] Dynamic code execution via exec() (confidence: low)
+verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
+```
+
+The two call sites are structurally identical —
+`exec(compile(ast.Module(body=[fn], type_ignores=[]), str(CONFTEST), "exec"), ns)`
+— so the difference in confidence is not a difference in the code. The model
+matches by variable name in source order, without path sensitivity, so what
+changed is how it sees the two functions, not what the two functions do.
+
+The tool also documents an inline `sast-ignore` directive that suppresses a
+hit in the source. It is deliberately not used for these two calls: a
+suppression would hide the shape of the harness from every future scan,
+whereas the finding is the honest record that a harness `exec`s a file it
+parsed.
 
 ## 4. `riantr/LunaSanitizer@latest`
 
@@ -325,4 +360,6 @@ runtime memory-safety of the ported library was **not** covered by them.
 The two `PY002` findings in section 3 were left in place: the `exec` call is
 how the harness materialises a fixture function from the upstream `conftest.py`,
 the code it runs is a trusted local file, and suppressing the finding would
-hide the shape of the harness rather than fix anything.
+hide the shape of the harness rather than fix anything. The tool offers an
+inline `sast-ignore` directive for reviewed hits; it was not used, for the
+same reason.
