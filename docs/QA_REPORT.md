@@ -6,7 +6,7 @@ the tools could actually check.
 
 | Tool | Coordinate | Result |
 | --- | --- | --- |
-| Static analysis | `riantr/moonbit_static_analysis@latest` | 142 files read, 138 parsed, 0 actionable defects, 0 defects in every file kind |
+| Static analysis | `riantr/moonbit_static_analysis@latest` | 142 files read, 138 parsed, 0 actionable defects, 0 defects in every file kind, with the dependency's interfaces indexed |
 | Control-flow / data-flow | `riantr/LunaFlow@latest` | 112 files, 1960 functions, 0 dead code, 0 unreachable, 1 loop alarm (false positive) |
 | Security rules | `riantr/LunaShield@latest` | 116 files scanned, 2 findings, both in the Python verification harness |
 | Taint / sanitizer family | `riantr/LunaSanitizer@latest` | 245 files parsed, 0 parse errors, 1 finding (informational) |
@@ -52,17 +52,40 @@ NOTPARSE	4 files, 0 finding(s) withheld
 SUMMARY	files=142	parsed=138	actionable=0	notices=970	unreliable=32	withheld=0	unchecked=4873	total=1002
 ```
 
+**Interface resolution.** The analyser starts from the interfaces it can see
+locally: the toolchain's own core interfaces from `~/.moon/lib/core`, and
+whatever the project itself exposes. The dependency `moonbitlang/x@0.5.5` is
+fetched into `.repos/` during the run, and the tool prints a hint that
+`--extern-iface-dir .repos` will index that dependency's exported names too.
+Running it that way raises the resolution depth:
+
+```
+moonx riantr/moonbit_static_analysis@latest . --extern-iface-dir .repos
+```
+
+| | types | values | dirs |
+| --- | --- | --- | --- |
+| core only | 407 | 4122 | 2 |
+| core + `.repos` | 450 | 4712 | 3 |
+
+43 more types and 590 more values become known — the `x` packages the project
+imports — and no *unknown type*, *not declared here* or *not builtin* message
+is left. Every other number of the run is unchanged: `actionable=0`,
+`notices=970`, `unreliable=32`, `unchecked=4873`, the same four files read
+only up to their first parse error. In other words the flag deepens the
+interface resolution without changing the verdict, because the verdict was
+already clean; it removes the possibility that a finding would be missed
+because a name from the dependency could not be resolved. (The hint line is
+printed whether the flag was passed or not.)
+
 The 29 `pkg.generated.mbti` interface files are not part of the repository —
 the toolchain regenerates them whenever a registry tool runs — and the earlier
 run reported one finding in `src/io/pkg.generated.mbti`: *unknown type 'Logger'
 in interface signature*. That finding was the tool not knowing a core builtin
 type, and it disappeared once the run indexed the toolchain's own core
 interfaces from `~/.moon/lib/core`; it has nothing to do with the code. The
-`unchecked` count is higher in this run (4873 against 4513) for the same
-reason: the interface files bring their own calls. The tool also prints a
-hint that `--extern-iface-dir .repos` would index the names of the dependency
-`moonbitlang/x` exports, which is the next step if the interface resolution
-ever needs to get more precise.
+`unchecked` count is higher in these runs (4873 against 4513) for the same
+reason: the interface files bring their own calls.
 
 The 970 notices are all one kind: *this expression is outside the analysed
 subset*. 265 of them name a place, the other 705 are counted by shape:
