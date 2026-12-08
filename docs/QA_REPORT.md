@@ -274,9 +274,15 @@ The MoonBit sources themselves produced no finding: no weak hash, no FFI
 boundary, no path traversal, no dynamic execution.
 
 **With the taint analysis switched on.** The tool can confirm a rule by
-looking for a source-to-sink path inside one function (`--taint report`). It
-changes nothing about the findings and lowers the confidence on one of the
-two:
+looking for a source-to-sink path inside one function (`--taint report`), and
+it can prune the hits the analysis refutes (`--taint strict`). The three
+modes give three different answers for the same two call sites:
+
+| Mode | Findings | What it does |
+| --- | --- | --- |
+| `--taint off` | 2, both at high confidence | the rule fires on the `exec` call itself |
+| `--taint report` | 2, one of them at low confidence | the source-to-sink path is looked for inside the function; one of the two is not confirmed |
+| `--taint strict` | 1 | the hit the analysis *refutes* is pruned, so only `objective_sensitivity.py:43:5` survives |
 
 ```
 LunaShield 0.4.8
@@ -284,13 +290,22 @@ files: 116 scanned, 286 skipped, 2 raw hits
 findings: 2 (critical 0, high 2, medium 0, low 0, info 0)
 verify/dynotears_fidelity.py:55:5 PY002 [high] Dynamic code execution via exec() (confidence: low)
 verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
+
+LunaShield 0.4.8
+files: 116 scanned, 281 skipped, 2 raw hits
+findings: 1 (critical 0, high 1, medium 0, low 0, info 0)
+verify/objective_sensitivity.py:43:5 PY002 [high] Dynamic code execution via exec()
 ```
 
 The two call sites are structurally identical —
 `exec(compile(ast.Module(body=[fn], type_ignores=[]), str(CONFTEST), "exec"), ns)`
-— so the difference in confidence is not a difference in the code. The model
+— so the difference between them is not a difference in the code. The model
 matches by variable name in source order, without path sensitivity, so what
-changed is how it sees the two functions, not what the two functions do.
+changed is how it sees the two functions, not what the two functions do. In
+both of them the executed code is the same trusted local file.
+
+The exit code is 1 in every mode, because the gate is `--fail-on high` and a
+high finding survives.
 
 The tool also documents an inline `sast-ignore` directive that suppresses a
 hit in the source. It is deliberately not used for these two calls: a
