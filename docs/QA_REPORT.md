@@ -9,7 +9,7 @@ the tools could actually check.
 | Static analysis | `riantr/moonbit_static_analysis@latest` | 142 files read, 138 parsed, 0 actionable defects, 0 defects in every file kind, with the dependency's interfaces indexed |
 | Control-flow / data-flow | `riantr/LunaFlow@latest` | 112 files, 1960 functions, 0 dead code, 0 unreachable, 1 loop alarm (false positive), and a stability check that shows every finding class is sample-dependent |
 | Security rules | `riantr/LunaShield@latest` | 117 files scanned, 0 findings, 0 rules fired, and 0 findings again with the taint analysis on |
-| Taint / sanitizer family | `riantr/LunaSanitizer@latest` | 245 files parsed, 0 parse errors, 1 finding (informational) |
+| Taint / sanitizer family | `riantr/LunaSanitizer@latest` | 245 files parsed, 0 parse errors, 1 low finding: the harness echoing an unknown command line argument |
 
 The tools are independent of the test suite: a green `moon check --deny-warn`
 and a green `moon test --target native` are what the release gate rests on.
@@ -339,26 +339,49 @@ PARSE_ERRORS	0
 ./cmd/verify/main.mbt:441:7: low: tainted data reaches the sink 'print*' (output) [argument 0]
     in function main
     taint 'cli' originates at ./cmd/verify/main.mbt:416:14
+    flows through ./cmd/verify/main.mbt:416:3
+    flows through ./cmd/verify/main.mbt:423:3
 FINDINGS	1
 SUMMARY	1 finding(s)
 ```
 
-The single finding is the verification harness printing values that came from
-the command line. That is the intent of the harness — it dumps computed
-numbers so that the two implementations can be diffed — and it is not a
-defect. The 245 scanned files include the dependency caches; no finding came
-out of them.
+The single finding is the verification harness echoing a command-line
+argument back in its error message. The `--json` output gives the whole path:
+
+| Step | Where | What |
+| --- | --- | --- |
+| origin | `cmd/verify/main.mbt:416:14` | `let args = @env.args()` — the taint label is `cli` |
+| flow | `cmd/verify/main.mbt:423:3` | `let name = args[1]` — the case name the user typed |
+| sink | `cmd/verify/main.mbt:441:7` | `println("unknown case: " + name)` |
+
+So it is the *unknown case* branch of `cmd/verify`, not the computed numbers:
+a user types a case name that does not exist and the harness says so. The
+sink is a `println` on stdout — there is no shell, no file and no network
+behind it — and the severity the tool itself assigns is `low`. Reporting an
+argument that was not understood is what the branch is for. This is a true
+positive for the rule and not a defect.
+
+The 245 scanned files include the dependency caches; no finding came out of
+them.
 
 This tool parses every file it sees, including the four files the static
 analyser could not parse.
 
 The family also publishes the runtime sanitizers `asan`, `tsan`, `lsan`,
 `msan`, `memtag`, `hwasan`, `khwasan`, `rtsan`, `ubsan` and `dataflow`. Each
-of them is a separate package coordinate, and each one that was tried
-(`src/asan/cmd/main`, `src/ubsan/cmd/ubsan`) ran its own built-in
-demonstration and reported its own deliberate faults — a heap-buffer-overflow
-one byte past a 32-byte allocation, a write to freed memory and a 64-byte
-leak — instead of scanning this project. They take no target argument, so the
+of them is a separate package coordinate, and each one that was tried ran its
+own built-in demonstration and reported its own deliberate faults instead of
+scanning this project:
+
+- `src/asan/cmd/main` — the demonstration writes one byte past a 32-byte
+  allocation, writes to freed memory and leaks 64 bytes;
+- `src/ubsan/cmd/ubsan` — the demonstration overflows a signed integer four
+  times, in `src/ubsan/cmd/ubsan/demos.mbt:12-15`;
+- `src/leaksanitizer/cmd/main` — fails with *Prebuilt wasm asset does not
+  exist*, because it wants a prebuilt asset for the target it is given.
+
+Passing the project path and a backend flag to them changes nothing: `asan`
+and `ubsan` still run their own demos. They take no target argument, so the
 runtime memory-safety of the ported library was **not** covered by them.
 
 ## 5. What the tools did not cover
