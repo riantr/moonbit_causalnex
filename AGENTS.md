@@ -131,6 +131,20 @@ script does that. The script also compiles `qa/memsafety/asan_negative_control.c
 and requires the sanitizer to report its deliberate overflow, so a clean run of
 the suite cannot be mistaken for a run without instrumentation.
 
+**Run the sanitizer scripts one at a time.** Two MoonBit runs against the same
+`_build` tree collide: the second one relinks the test executables while the
+first still holds them open, and the linker fails with `LNK1104`. The scripts
+also avoid `Start-Process -Wait`, because in Windows PowerShell 5.1 that
+switch waits for the whole process tree and `cl.exe` leaves a `vctip.exe`
+behind that would keep the script waiting forever.
+
+The native run sets `ASAN_OPTIONS=detect_stack_use_after_return=0`. The
+AddressSanitizer otherwise gives every thread an 8 MB fake stack, and that
+allocation failed on this machine with the error code 1455
+(`ERROR_COMMITMENT_LIMIT`) when the commit charge of the machine was at its
+limit. Turning the check off removes the allocation; the cost is that a use
+of stack memory after the frame returned is not detected.
+
 ## Python reference environment
 
 The pinned `causalnex` requirements (`pgmpy>=0.1.14,<0.1.20`,

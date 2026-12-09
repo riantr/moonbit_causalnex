@@ -26,3 +26,10 @@ __pycache__/
 
 # The logs and the compiled negative control of the memory safety harness.
 qa/memsafety/out/
+
+# The C compiler intermediates of the negative control. The script places them
+# in `qa/memsafety/out/`, but cl.exe writes them into the current directory
+# when it is run by hand, so they are ignored here as well.
+*.obj
+*.pdb
+vc140.pdb

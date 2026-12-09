@@ -17,7 +17,7 @@ given seed and may reuse causalnex's own upstream data as the input.
 | the non-convex `DYNOTEARS` weights | `verify/dynotears_fidelity.py`: the structure of p2 matches exactly, p1 and p3 differ by a few edges, and the largest weight deviation is 0.025 on p1 and 0.34 on p3 |
 | the Python reference itself | the pinned `cnref` environment gives 1338 passed and 1 failed; the failure is an upstream torch drift that the reference environment shows on its own |
 | the sources under static analysis | `moonx riantr/moonbit_static_analysis@latest` reports no actionable defect; `docs/QA_REPORT.md` records what all four analysis tools found |
-| the memory safety of the port | `qa/memsafety` builds a sanitizer WASM artefact that runs the shipped algorithms under the MoonBit AddressSanitizer, and `qa/memsafety/run_native_asan.ps1` builds the whole test suite with the native AddressSanitizer; both runs are clean and both carry a negative control that has to fire |
+| the memory safety of the port | `qa/memsafety` builds a sanitizer WASM artefact that runs the shipped algorithms under the MoonBit AddressSanitizer: no finding, and the three negative controls that have to fire all fire. `qa/memsafety/run_native_asan.ps1` builds the test suite with the native AddressSanitizer: the instrumented single package run is clean, the run of the whole suite is still in progress, and `docs/QA_REPORT.md` records what it has covered so far |
 
 Every deliberate deviation from the Python implementation is listed in
 `docs/PORT_OVERVIEW.md`.
@@ -110,7 +110,12 @@ powershell -File qa\memsafety\run_native_asan.ps1
 The script compiles a C program that writes one byte past the end of a heap
 block and requires the AddressSanitizer to report it, then builds and runs the
 test suite with the instrumentation and fails if the sanitizer reports
-anything.
+anything. The instrumented run of a single package passes 8 of 8 with zero
+AddressSanitizer reports; the run of the whole suite is still in progress on
+the machine, and `docs/QA_REPORT.md` records what it has covered so far.
+
+Run it on its own: two MoonBit runs against the same `_build` tree collide,
+and the second one fails to link the test executables.
 
 The workspace lives outside the repository root on purpose: the published
 module keeps no dependency on the sanitizer, and the release gate

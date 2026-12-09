@@ -24,6 +24,27 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# A native program that writes to stderr is turned into a terminating error
+# record when the preference is 'Stop', and the AddressSanitizer report is
+# exactly such a write. The sanitizer output is the evidence this script is
+# after, so the preference is relaxed around the native invocations only.
+function Invoke-Native {
+  param(
+    [string]$FilePath,
+    [string[]]$Arguments,
+    [string]$StdOut,
+    [string]$StdErr
+  )
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & $FilePath @Arguments 1> $StdOut 2> $StdErr
+    return $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+}
+
 $here = $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $here)
 $outDir = Join-Path $here 'out'
@@ -56,20 +77,29 @@ $env:LIB = (Join-Path $vsRoot "$msvcVersion\lib\x64") + ';' +
 Write-Host "== AddressSanitizer runtime: $msvcBin"
 
 # ---------------------------------------------------------------- control ---
+# The compiler and the toolchain are invoked directly instead of through
+# `Start-Process -Wait`: in Windows PowerShell 5.1 that switch waits for the
+# whole process tree, and cl.exe leaves a vctip.exe behind that lives for the
+# rest of the session, so the script would never return. The call operator
+# waits for the compiler itself and exposes its exit code in $LASTEXITCODE.
 $controlExe = Join-Path $outDir 'asan_negative_control.exe'
 $controlOut = Join-Path $outDir 'asan_negative_control.out'
 $controlErr = Join-Path $outDir 'asan_negative_control.err'
-Start-Process cl.exe -ArgumentList '/nologo', '/fsanitize=address', '/Zi', '/Od',
-  (Join-Path $here 'asan_negative_control.c'), "/Fe:$controlExe" `
-  -WorkingDirectory $outDir -Wait -NoNewWindow `
-  -RedirectStandardOutput $controlOut -RedirectStandardError $controlErr
-if (-not (Test-Path $controlExe)) {
+# The intermediate object and the program database are placed explicitly,
+# because cl.exe writes them into the current directory otherwise and the
+# script is started from the repository root.
+$controlObj = Join-Path $outDir 'asan_negative_control.obj'
+$controlPdb = Join-Path $outDir 'asan_negative_control.pdb'
+$buildCode = Invoke-Native -FilePath 'cl.exe' -StdOut $controlOut -StdErr $controlErr `
+  -Arguments @('/nologo', '/fsanitize=address', '/Zi', '/Od',
+    (Join-Path $here 'asan_negative_control.c'), "/Fe:$controlExe",
+    "/Fo:$controlObj", "/Fd:$controlPdb")
+if ($buildCode -ne 0 -or -not (Test-Path $controlExe)) {
   Get-Content $controlErr
   throw 'the negative control did not build'
 }
-$controlExe | Out-Null
-Start-Process $controlExe -WorkingDirectory $outDir -Wait -NoNewWindow `
-  -RedirectStandardOutput "$controlOut.run" -RedirectStandardError "$controlErr.run"
+$null = Invoke-Native -FilePath $controlExe -StdOut "$controlOut.run" -StdErr "$controlErr.run" `
+  -Arguments @()
 $controlReport = Get-Content "$controlErr.run" -Raw
 if ($controlReport -notmatch 'heap-buffer-overflow') {
   Get-Content "$controlErr.run"
@@ -79,18 +109,22 @@ Write-Host '== negative control: heap-buffer-overflow reported as expected'
 
 # ------------------------------------------------------------------ suite ---
 $env:CL = '/fsanitize=address'
+# The MSVC AddressSanitizer gives every thread an 8 MB fake stack ("StackStore")
+# so that it can detect a use of stack memory after the frame returned. The
+# allocation is a commit of the whole 8 MB, so it fails with the error code
+# 1455 (ERROR_COMMITMENT_LIMIT) when the machine is momentarily out of
+# commit charge -- which happened here while another build was running. The
+# check itself is not needed for the heap errors this gate is about, and
+# turning it off removes the allocation and the memory pressure with it.
+$env:ASAN_OPTIONS = 'detect_stack_use_after_return=0'
 $log = Join-Path $outDir 'native_asan_test.log'
-$arguments = @('clean')
-Start-Process moon -ArgumentList $arguments -WorkingDirectory $repo -Wait -NoNewWindow `
-  -RedirectStandardOutput "$log.clean.out" -RedirectStandardError "$log.clean.err"
+$null = Invoke-Native -FilePath 'moon' -StdOut "$log.clean.out" -StdErr "$log.clean.err" `
+  -Arguments @('clean')
 $arguments = @('test', '--target', 'native')
 if ($Package -ne "") {
   $arguments += @('--package', $Package)
 }
-$testRun = Start-Process moon -ArgumentList $arguments -WorkingDirectory $repo -Wait -NoNewWindow -PassThru `
-  -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-
-$exitCode = $testRun.ExitCode
+$exitCode = Invoke-Native -FilePath 'moon' -StdOut $log -StdErr "$log.err" -Arguments $arguments
 $output = (Get-Content $log -Raw) + (Get-Content "$log.err" -Raw)
 $reports = [regex]::Matches($output, 'ERROR: AddressSanitizer').Count
 Write-Host "== test log: $log"
