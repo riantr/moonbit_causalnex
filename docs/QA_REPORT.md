@@ -625,7 +625,11 @@ language runtime is free of them.
   executables (`LINK : fatal error LNK1104`), because a second `moon test` had
   been started against the same build directory and relinked the binaries while
   the first run still held them open. The runs have to be serialised; the
-  repository has no CI configuration that would serialise them for it.
+  repository has no CI configuration that would serialise them for it. Both
+  sanitizer scripts now refuse to start when they find another `moon` process
+  that is building or testing, and they hold a lock file with their own
+  process id, so the collision is reported instead of being mistaken for a
+  broken toolchain.
 
 ## 7. What the review changed
 
@@ -639,6 +643,7 @@ language runtime is free of them.
 | `qa/moon.work`, `qa/memsafety/`: the memory safety harness and its two runs | the gap of section 6: the runtime sanitizers could not be pointed at the project, so the port had no dynamic memory-safety evidence |
 | `cmd/causalnex/main.mbt`: `@sys.exit` became `@env.exit` | the QA workspace resolves `moonbitlang/x` to 0.5.10, where `x/sys.exit` is deprecated; the warnings are errors, so the exit call had to move to the core `env` package |
 | `qa/memsafety/run_native_asan.ps1`: the compiler and the toolchain are invoked through the call operator, and the error preference is relaxed around the native calls | `Start-Process -Wait` waits for the whole process tree in PowerShell 5.1 and `cl.exe` leaves a `vctip.exe` behind, so the script hung after the compilation had already succeeded; the sanitizer report on stderr was also raised as a script error instead of being kept as evidence |
+| `qa/memsafety/run_native_asan.ps1` and `qa/memsafety/run_wasm_sanitizer.ps1`: both refuse to start when another `moon` process is building or testing, and both hold a lock file with their own process id | two MoonBit runs against the same build tree collide and the linker fails with `LNK1104`, which is easy to mistake for a broken toolchain; the collision is now reported before it happens |
 | `qa/memsafety/run_native_asan.ps1`: `ASAN_OPTIONS=detect_stack_use_after_return=0`, and the object and the program database are written into `qa/memsafety/out/` | the AddressSanitizer could not commit the 8 MB of its own fake stack because the machine was momentarily at its commit limit, and `cl.exe` otherwise wrote its intermediates into the repository root |
 | `moon.mod`: the `repository` field now names the GitHub repository | the package coordinate is `riantr/moonbit_causalnex`, which is the GitHub one, while the field pointed at the Gitee mirror |
 | `_asan_full.out`, `_asan_full.err`: removed from the repository | they were the stray output of a first attempt at the native run, not an artefact of the project |

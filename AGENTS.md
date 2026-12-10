@@ -133,10 +133,13 @@ the suite cannot be mistaken for a run without instrumentation.
 
 **Run the sanitizer scripts one at a time.** Two MoonBit runs against the same
 `_build` tree collide: the second one relinks the test executables while the
-first still holds them open, and the linker fails with `LNK1104`. The scripts
-also avoid `Start-Process -Wait`, because in Windows PowerShell 5.1 that
-switch waits for the whole process tree and `cl.exe` leaves a `vctip.exe`
-behind that would keep the script waiting forever.
+first still holds them open, and the linker fails with `LNK1104`. Both scripts
+now refuse to start when they find another `moon` process that is building or
+testing, and they hold a lock file with their own process id, so a second copy
+of the same script refuses as well. The scripts also avoid
+`Start-Process -Wait`, because in Windows PowerShell 5.1 that switch waits for
+the whole process tree and `cl.exe` leaves a `vctip.exe` behind that would
+keep the script waiting forever.
 
 The native run sets `ASAN_OPTIONS=detect_stack_use_after_return=0`. The
 AddressSanitizer otherwise gives every thread an 8 MB fake stack, and that
