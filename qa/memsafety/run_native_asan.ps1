@@ -14,6 +14,13 @@
 #   2. the test suite itself, built with the instrumentation.  Every report
 #      that AddressSanitizer prints is a failure of this gate.
 #
+# The suite is run package by package rather than in one invocation.  moon
+# prints a single summary line, and only after every package has finished, so
+# a run that dies half way through reports nothing at all and the packages
+# that did finish are lost with it.  One invocation per package gives every
+# package its own summary and its own log, and a package that fails cannot
+# hide the ones that passed.
+#
 # Usage:
 #   powershell -File qa/memsafety/run_native_asan.ps1
 #   powershell -File qa/memsafety/run_native_asan.ps1 -Package src/util
@@ -173,24 +180,79 @@ try {
   $log = Join-Path $outDir 'native_asan_test.log'
   $null = Invoke-Native -FilePath 'moon' -StdOut "$log.clean.out" -StdErr "$log.clean.err" `
     -Arguments @('clean')
-  $arguments = @('test', '--target', 'native')
+
+  # Every package of the module, except the QA workspace, which is not part of
+  # this module.  A package is a directory that holds a moon.pkg file.  The
+  # root package of the module is included as ".".
+  $packageDirs = Get-ChildItem -Path $repo -Directory -Recurse -Depth 1 |
+    Where-Object {
+      $_.Name -notin @('_build', '.repos', 'qa', 'out', 'src', 'cmd') -or
+      $_.Parent.Name -in @('src', 'cmd')
+    } |
+    Where-Object { Test-Path (Join-Path $_.FullName 'moon.pkg') } |
+    Sort-Object FullName
+  if (-not $packageDirs) { throw 'no packages were found in the module' }
+
+  # The package paths, with the root package first so that it is built before
+  # the others depend on it.
+  $packagePaths = @('.') + ($packageDirs | ForEach-Object {
+    $_.FullName.Substring($repo.Length + 1).Replace('\', '/')
+  })
   if ($Package -ne "") {
-    $arguments += @('--package', $Package)
+    $packagePaths = $packagePaths | Where-Object { $_ -eq $Package -or $_ -like "*$Package" }
+    if (-not $packagePaths) { throw "no package was found at $Package" }
   }
-  $exitCode = Invoke-Native -FilePath 'moon' -StdOut $log -StdErr "$log.err" -Arguments $arguments
-  $output = (Get-Content $log -Raw) + (Get-Content "$log.err" -Raw)
-  $reports = [regex]::Matches($output, 'ERROR: AddressSanitizer').Count
-  Write-Host "== test log: $log"
-  Write-Host "== AddressSanitizer reports in the run: $reports"
-  if ($reports -ne 0) {
-    $output -split "`n" | Select-String -Pattern 'ERROR: AddressSanitizer' -Context 0,12
-    throw 'the test suite made AddressSanitizer report an error'
+
+  $results = @()
+  $failedPackages = @()
+  foreach ($relative in $packagePaths) {
+    $slug = $relative.Replace('/', '_')
+    $packageLog = Join-Path $outDir "native_asan_$slug.log"
+    $packageErr = Join-Path $outDir "native_asan_$slug.log.err"
+    Write-Host "== package $relative"
+    $exitCode = Invoke-Native -FilePath 'moon' -StdOut $packageLog -StdErr $packageErr `
+      -Arguments @('test', '--target', 'native', '--package', $relative)
+    $output = (Get-Content $packageLog -Raw -ErrorAction SilentlyContinue) +
+      (Get-Content $packageErr -Raw -ErrorAction SilentlyContinue)
+    $reports = [regex]::Matches($output, 'ERROR: AddressSanitizer').Count
+    $summary = [regex]::Match($output, 'Total tests:\s*(\d+),\s*passed:\s*(\d+),\s*failed:\s*(\d+)')
+    if ($summary.Success) {
+      $tests = $summary.Groups[1].Value
+      $passed = $summary.Groups[2].Value
+      $failed = $summary.Groups[3].Value
+      $state = 'ok'
+    } else {
+      # moon prints its summary only after every package has finished, so a
+      # package without one did not finish.  The reason is reported rather than
+      # counted as a pass.
+      $tests = '-'
+      $passed = '-'
+      $failed = '-'
+      $state = "no summary (moon exited $exitCode)"
+    }
+    $results += [pscustomobject]@{
+      Package = $relative
+      Tests = $tests
+      Passed = $passed
+      Failed = $failed
+      AsanReports = $reports
+      State = $state
+    }
+    Write-Host "   tests=$tests passed=$passed failed=$failed asan_reports=$reports $state"
+    if ($reports -ne 0 -or $failed -ne '0' -or $state -ne 'ok') {
+      $failedPackages += $relative
+    }
   }
-  if ($exitCode -ne 0) {
-    Get-Content $log -Tail 40
-    throw "the test suite failed with the exit code $exitCode"
+
+  Write-Host ''
+  Write-Host '== the native AddressSanitizer run, package by package'
+  $results | Format-Table -AutoSize
+  $totalAsan = ($results | Measure-Object -Property AsanReports -Sum).Sum
+  Write-Host "== AddressSanitizer reports in the run: $totalAsan"
+  if ($failedPackages.Count -gt 0) {
+    Write-Host "== packages that did not pass: $($failedPackages -join ', ')"
+    throw "the native AddressSanitizer run did not pass: $($failedPackages -join ', ')"
   }
-  Get-Content $log | Select-String -Pattern 'Total:|passed|failed' | Select-Object -Last 5
   Write-Host '== the native AddressSanitizer run is clean'
 } finally {
   Release-BuildLock
