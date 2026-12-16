@@ -24,9 +24,23 @@
 # Usage:
 #   powershell -File qa/memsafety/run_native_asan.ps1
 #   powershell -File qa/memsafety/run_native_asan.ps1 -Package src/util
+#   powershell -File qa/memsafety/run_native_asan.ps1 -Resume
+#   powershell -File qa/memsafety/run_native_asan.ps1 -Resume -Exclude src/dynotears
+#   powershell -File qa/memsafety/run_native_asan.ps1 -Package src/dynotears -Filter 'from_numpy_dynamic_*'
+#
+# Under the instrumentation the heavy packages take tens of minutes each (the
+# whole suite is hours), which is longer than one shell session reliably lives:
+# a run was observed to be cut off at 91 minutes with thirteen packages
+# already finished.  -Resume continues such a run: it skips the clean and
+# keeps every package whose existing log already holds a clean summary.  The
+# packages that are skipped are marked "resumed" in the table, so the report
+# never presents an earlier run's log as this run's output.
 
 param(
-  [string]$Package = ""
+  [string]$Package = "",
+  [string]$Exclude = "",
+  [string]$Filter = "",
+  [switch]$Resume
 )
 
 $ErrorActionPreference = 'Stop'
@@ -178,12 +192,16 @@ try {
   # turning it off removes the allocation and the memory pressure with it.
   $env:ASAN_OPTIONS = 'detect_stack_use_after_return=0'
   $log = Join-Path $outDir 'native_asan_test.log'
-  $null = Invoke-Native -FilePath 'moon' -StdOut "$log.clean.out" -StdErr "$log.clean.err" `
-    -Arguments @('clean')
+  if (-not $Resume) {
+    $null = Invoke-Native -FilePath 'moon' -StdOut "$log.clean.out" -StdErr "$log.clean.err" `
+      -Arguments @('clean')
+  }
 
   # Every package of the module, except the QA workspace, which is not part of
   # this module.  A package is a directory that holds a moon.pkg file.  The
-  # root package of the module is included as ".".
+  # root package of the module has no test files of its own and `moon test`
+  # rejects "." as a package path ("package `.` not found"), so it is left out
+  # rather than listed as a package with zero tests.
   $packageDirs = Get-ChildItem -Path $repo -Directory -Recurse -Depth 1 |
     Where-Object {
       $_.Name -notin @('_build', '.repos', 'qa', 'out', 'src', 'cmd') -or
@@ -193,54 +211,100 @@ try {
     Sort-Object FullName
   if (-not $packageDirs) { throw 'no packages were found in the module' }
 
-  # The package paths, with the root package first so that it is built before
-  # the others depend on it.
-  $packagePaths = @('.') + ($packageDirs | ForEach-Object {
+  # The package is addressed by its full coordinate, not by its path.  A bare
+  # path is resolved fuzzily by the toolchain, and "src/notears" resolved to
+  # "src/dynotears" here: the run that asked for notears ran the 38 tests of
+  # dynotears instead, and its log said so only in the linker lines.
+  $moduleName = [regex]::Match((Get-Content (Join-Path $repo 'moon.mod') -Raw),
+    'name\s*=\s*"([^"]+)"').Groups[1].Value
+  if (-not $moduleName) { throw 'the module name could not be read from moon.mod' }
+
+  $packagePaths = $packageDirs | ForEach-Object {
     $_.FullName.Substring($repo.Length + 1).Replace('\', '/')
-  })
+  }
   if ($Package -ne "") {
     $packagePaths = $packagePaths | Where-Object { $_ -eq $Package -or $_ -like "*$Package" }
     if (-not $packagePaths) { throw "no package was found at $Package" }
+  }
+  if ($Exclude -ne "") {
+    $packagePaths = $packagePaths | Where-Object { $_ -notlike "*$Exclude*" }
+    if (-not $packagePaths) { throw "no package was left after excluding $Exclude" }
+  }
+  # A filter selects a subset of the tests inside one package.  It is how a
+  # package that takes longer than one shell session is split into chunks of
+  # test names (moon test -f takes a glob on the test name).
+  if ($Filter -ne "" -and $Package -eq "") {
+    throw "-Filter selects tests inside one package, so it needs -Package as well"
   }
 
   $results = @()
   $failedPackages = @()
   foreach ($relative in $packagePaths) {
+    $label = $relative
     $slug = $relative.Replace('/', '_')
+    if ($Filter -ne "") {
+      $label = "$relative -f $Filter"
+      $slug = $slug + '.' + ($Filter -replace '[^A-Za-z0-9]+', '_')
+    }
     $packageLog = Join-Path $outDir "native_asan_$slug.log"
     $packageErr = Join-Path $outDir "native_asan_$slug.log.err"
-    Write-Host "== package $relative"
-    $exitCode = Invoke-Native -FilePath 'moon' -StdOut $packageLog -StdErr $packageErr `
-      -Arguments @('test', '--target', 'native', '--package', $relative)
-    $output = (Get-Content $packageLog -Raw -ErrorAction SilentlyContinue) +
-      (Get-Content $packageErr -Raw -ErrorAction SilentlyContinue)
-    $reports = [regex]::Matches($output, 'ERROR: AddressSanitizer').Count
-    $summary = [regex]::Match($output, 'Total tests:\s*(\d+),\s*passed:\s*(\d+),\s*failed:\s*(\d+)')
-    if ($summary.Success) {
-      $tests = $summary.Groups[1].Value
-      $passed = $summary.Groups[2].Value
-      $failed = $summary.Groups[3].Value
-      $state = 'ok'
-    } else {
-      # moon prints its summary only after every package has finished, so a
-      # package without one did not finish.  The reason is reported rather than
-      # counted as a pass.
-      $tests = '-'
-      $passed = '-'
-      $failed = '-'
-      $state = "no summary (moon exited $exitCode)"
+    $tests = '-'
+    $passed = '-'
+    $failed = '-'
+    $reports = 0
+    $state = ''
+    $source = 'this run'
+    if ($Resume -and (Test-Path $packageLog)) {
+      # Keep a package whose earlier log already holds a clean summary.  A log
+      # without a summary belongs to a package that was cut off, so it is run
+      # again.
+      $oldOut = [string](Get-Content $packageLog -Raw -ErrorAction SilentlyContinue)
+      $oldErr = [string](Get-Content $packageErr -Raw -ErrorAction SilentlyContinue)
+      $oldSummary = [regex]::Match($oldOut, 'Total tests:\s*(\d+),\s*passed:\s*(\d+),\s*failed:\s*(\d+)')
+      if ($oldSummary.Success -and $oldErr -notmatch 'ERROR: AddressSanitizer') {
+        $tests = $oldSummary.Groups[1].Value
+        $passed = $oldSummary.Groups[2].Value
+        $failed = $oldSummary.Groups[3].Value
+        $reports = [regex]::Matches($oldOut + $oldErr, 'ERROR: AddressSanitizer').Count
+        $state = 'ok'
+        $source = 'resumed'
+        Write-Host "== package $label (resumed: tests=$tests passed=$passed failed=$failed asan_reports=$reports)"
+      }
+    }
+    if ($source -eq 'this run') {
+      Write-Host "== package $label"
+      $moonArgs = @('test', '--target', 'native', '--package', "$moduleName/$relative")
+      if ($Filter -ne "") { $moonArgs += @('-f', $Filter) }
+      $exitCode = Invoke-Native -FilePath 'moon' -StdOut $packageLog -StdErr $packageErr `
+        -Arguments $moonArgs
+      $output = [string](Get-Content $packageLog -Raw -ErrorAction SilentlyContinue) +
+        [string](Get-Content $packageErr -Raw -ErrorAction SilentlyContinue)
+      $reports = [regex]::Matches($output, 'ERROR: AddressSanitizer').Count
+      $summary = [regex]::Match($output, 'Total tests:\s*(\d+),\s*passed:\s*(\d+),\s*failed:\s*(\d+)')
+      if ($summary.Success) {
+        $tests = $summary.Groups[1].Value
+        $passed = $summary.Groups[2].Value
+        $failed = $summary.Groups[3].Value
+        $state = 'ok'
+      } else {
+        # moon prints its summary only after every package has finished, so a
+        # package without one did not finish.  The reason is reported rather
+        # than counted as a pass.
+        $state = "no summary (moon exited $exitCode)"
+      }
     }
     $results += [pscustomobject]@{
-      Package = $relative
+      Package = $label
       Tests = $tests
       Passed = $passed
       Failed = $failed
       AsanReports = $reports
       State = $state
+      Source = $source
     }
     Write-Host "   tests=$tests passed=$passed failed=$failed asan_reports=$reports $state"
     if ($reports -ne 0 -or $failed -ne '0' -or $state -ne 'ok') {
-      $failedPackages += $relative
+      $failedPackages += $label
     }
   }
 

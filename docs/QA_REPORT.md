@@ -493,9 +493,57 @@ tools (`clang_rt.asan_dynamic-x86_64.dll`), so its directory has to be on
    sanitizer reports a `heap-buffer-overflow`. This is the proof that the
    instrumentation of this toolchain is really live on this machine.
 2. it rebuilds the module from scratch with `CL=/fsanitize=address` and runs
-   `moon test --target native`.
+   `moon test --target native --package` once per package, each with the
+   **full coordinate** of the package (`riantr/moonbit_causalnex/<path>`). One
+   invocation per package gives every package its own summary and its own log,
+   so a package that fails cannot hide the ones that passed.
 3. it fails if the sanitizer printed a single `ERROR: AddressSanitizer` line,
    and it fails if the suite itself failed.
+
+`qa/memsafety/aggregate_native_asan.ps1` reads the per-package logs back and
+prints the table of the completed run:
+
+```
+== the native AddressSanitizer run, package by package
+
+Package                              Tests Passed Failed AsanReports
+-------                              ----- ------ ------ -----------
+cmd/causalnex                            0      0      0           0
+cmd/verify                               0      0      0           0
+src/autodiff                             8      8      0           0
+src/cli                                 19     19      0           0
+src/cpd                                 10     10      0           0
+src/cvm                                 18     18      0           0
+src/dagsklearn                          22     22      0           0
+src/data                                15     15      0           0
+src/datagen                             69     69      0           0
+src/discretiser                         58     58      0           0
+src/disttype                            14     14      0           0
+src/dtree                               12     12      0           0
+src/dynotears (from_numpy_dynamic_)     20     20      0           0
+src/dynotears (from_pandas_dynamic_)    20     20      0           0
+src/ebaybbn                             19     19      0           0
+src/estimator                           14     14      0           0
+src/evaluation                          12     12      0           0
+src/graph                               27     27      0           0
+src/inference                           31     31      0           0
+src/io                                  18     18      0           0
+src/linalg                              12     12      0           0
+src/mdlp                                 6      6      0           0
+src/network                             44     44      0           0
+src/nonlinear_notears                   29     29      0           0
+src/notears                             13     13      0           0
+src/optim                                8      8      0           0
+src/plots                                8      8      0           0
+src/transformers                        11     11      0           0
+src/util                                 8      8      0           0
+
+Total tests: 545, passed: 545, failed: 0, AddressSanitizer reports: 0
+```
+
+545 is exactly the number of tests `moon test --target native --outline`
+lists for the whole module, so every test case of the suite ran under the
+instrumentation, and no invocation printed an `ERROR: AddressSanitizer` line.
 
 The negative control reported the overflow as expected:
 
@@ -503,36 +551,37 @@ The negative control reported the overflow as expected:
 == negative control: heap-buffer-overflow reported as expected
 ```
 
-**The full instrumented suite has not completed yet.** This is the honest
-state of the run, and it is worth spelling out, because two earlier attempts
-failed in ways that would each have produced a wrong conclusion.
+**What it took for the run to complete.** Several attempts failed in ways
+that would each have produced a wrong conclusion, and each one is recorded
+here because the traps are in the toolchain and the machine, not in the port.
 
-*The first attempt failed to link the test executables.* The Visual Studio
-linker reported `LINK : fatal error LNK1104: 无法打开文件` for the
-`datagen.blackbox_test.exe` and `dynotears.blackbox_test.exe`, and the same
-happened to the regular `moon test --target native`. The first reading was
-that the antivirus of the machine was isolating newly built test binaries —
-that is a known symptom on this machine, but it does not fit this one: the
+*Two MoonBit runs against the same `_build` tree collide.* The first attempt
+failed to link the test executables: `LINK : fatal error LNK1104: 无法打开文件`
+for `datagen.blackbox_test.exe` and `dynotears.blackbox_test.exe`, and the
+same happened to the regular `moon test --target native`. The first reading
+was that the antivirus of the machine was isolating newly built test binaries
+— that is a known symptom on this machine, but it does not fit this one: the
 build log of that run opens with `Blocking waiting for file lock
 ...\_build\.moon-lock`, and the linker was asked to overwrite executables that
 a second `moon test` still had open. Two MoonBit runs had been started
 against the same `_build` tree. Run on its own, the regular suite links every
 binary without an error and passes 545 of 545. **The runs have to be
 serialised**, and the repository has no CI configuration that would serialise
-them for it.
+them for it; both sanitizer scripts now refuse to start when another `moon`
+builder is alive.
 
-*The second attempt hung.* The script compiled the negative control and then
-never returned. The cause was `Start-Process -Wait`, which in Windows
-PowerShell 5.1 waits for the whole process tree: `cl.exe` leaves a `vctip.exe`
-behind that lives for the rest of the session, so the wait never ended even
-though the compilation itself had succeeded. The script now invokes the
-compiler and the toolchain through the call operator and reads the exit code
-from `$LASTEXITCODE`, with the error preference relaxed around the native
-calls so that the AddressSanitizer report on stderr is captured as evidence
-instead of being raised as a script error.
+*`Start-Process -Wait` hangs the script.* The script compiled the negative
+control and then never returned. In Windows PowerShell 5.1 that switch waits
+for the whole process tree: `cl.exe` leaves a `vctip.exe` behind that lives
+for the rest of the session, so the wait never ended even though the
+compilation itself had succeeded. The script now invokes the compiler and the
+toolchain through the call operator and reads the exit code from
+`$LASTEXITCODE`, with the error preference relaxed around the native calls so
+that the AddressSanitizer report on stderr is captured as evidence instead of
+being raised as a script error.
 
-*The third attempt ran for an hour and then stopped on the machine, not on the
-port.* After about a hundred minutes the instrumented suite printed:
+*The AddressSanitizer's own fake stack ran out of commit charge.* After about
+a hundred minutes the instrumented suite printed:
 
 ```
 ==15908==ERROR: AddressSanitizer failed to allocate 0x800000 (8388608) bytes of StackStore (error code: 1455)
@@ -548,21 +597,30 @@ backs the `detect_stack_use_after_return` check — not memory that the port
 uses. The script now sets `ASAN_OPTIONS=detect_stack_use_after_return=0`,
 which removes that allocation and the memory pressure that comes with it.
 
-**What the completed runs actually show.** The instrumented single package run
-is complete and clean:
+*`moon test` prints one summary line only after every package has finished.*
+A run that dies half way through reports nothing at all, and the packages
+that did finish are lost with it. The script therefore runs one `moon test`
+per package, each with its own log, so a package that is cut off cannot hide
+the ones that passed.
 
-```
-== negative control: heap-buffer-overflow reported as expected
-== AddressSanitizer reports in the run: 0
-Total tests: 8, passed: 8, failed: 0.
-== the native AddressSanitizer run is clean
-```
+*`--package` resolves a path fuzzily.* The first per-package runs passed the
+short path (`--package src/notears`) and the toolchain matched more than the
+one package: `src/notears` ran `src/dynotears`, `src/nonlinear_notears` and
+`src/notears` (82 tests), `src/data` ran `src/data` and `src/datagen` (84),
+and `src/io` ran `src/io`, `src/estimator`, `src/evaluation` and
+`src/nonlinear_notears` (73). A log whose summary is larger than the
+package's own test count is that, not a failure. The script now passes the
+full coordinate (`riantr/moonbit_causalnex/<path>`), and the `src/data` and
+`src/io` logs were regenerated that way (15 and 18 tests).
 
-The 545 of 545 figure belongs to the *uninstrumented* suite, which passes on
-its own. The instrumented suite has covered the package set for an hour with
-no heap error reported anywhere in that time; it had not reached its summary
-when the machine ran out of commit charge. The numbers of a complete
-instrumented run are therefore **not** claimed here.
+*A run is hours long and a shell session is not.* One run was cut off after
+91 minutes with thirteen packages finished, and another inside
+`src/dynotears`. The script has two switches for that: `-Resume` keeps every
+package whose log already holds a clean summary and skips the clean, and
+`-Filter` runs only the tests of one package whose name matches a glob, so
+`src/dynotears` — about three hours per half — ran as `from_numpy_dynamic_*`
+(20 tests) and `from_pandas_dynamic_*` (20 tests). `-Exclude` leaves one
+package out of a resumed run.
 
 **What it covers and what it does not.** The generated C of every package of
 the port — the library, the tests and the two executables — is compiled with
@@ -600,19 +658,10 @@ language runtime is free of them.
 - The MoonBit runtime is prebuilt, so the native AddressSanitizer run does not
   cover the runtime itself, only the C that the backend generates for this
   repository.
-- **The instrumented run of the whole test suite has not finished.** It covered
-  the package set for about an hour without a heap error and then stopped on
-  the machine: the AddressSanitizer could not commit the 8 MB of its own
-  StackStore because the commit charge of the machine was momentarily at its
-  limit (error code 1455). The script now sets
-  `ASAN_OPTIONS=detect_stack_use_after_return=0` so that the allocation is not
-  needed, and the run is repeated with that setting. Until it has produced a
-  summary, the instrumented evidence is the single package run of section 5.2
-  and not a whole suite result.
 - **The detection of a use of stack memory after the frame returned is turned
-  off** in the native run, by the same setting. It is the check whose fake
-  stack exhausted the commit charge; the heap errors this gate is about are
-  not affected by it.
+  off** in the native run, by `ASAN_OPTIONS=detect_stack_use_after_return=0`.
+  It is the check whose fake stack exhausted the commit charge; the heap
+  errors this gate is about are not affected by it.
 - The native leak control does not fire, because the native leak checker finds
   the pointer of the dropped allocation on the machine stack. The portable mode,
   which is what the WASM artefact runs, has no machine stack and does find the
@@ -645,6 +694,8 @@ language runtime is free of them.
 | `qa/memsafety/run_native_asan.ps1`: the compiler and the toolchain are invoked through the call operator, and the error preference is relaxed around the native calls | `Start-Process -Wait` waits for the whole process tree in PowerShell 5.1 and `cl.exe` leaves a `vctip.exe` behind, so the script hung after the compilation had already succeeded; the sanitizer report on stderr was also raised as a script error instead of being kept as evidence |
 | `qa/memsafety/run_native_asan.ps1` and `qa/memsafety/run_wasm_sanitizer.ps1`: both refuse to start when another `moon` process is building or testing, and both hold a lock file with their own process id | two MoonBit runs against the same build tree collide and the linker fails with `LNK1104`, which is easy to mistake for a broken toolchain; the collision is now reported before it happens |
 | `qa/memsafety/run_native_asan.ps1`: `ASAN_OPTIONS=detect_stack_use_after_return=0`, and the object and the program database are written into `qa/memsafety/out/` | the AddressSanitizer could not commit the 8 MB of its own fake stack because the machine was momentarily at its commit limit, and `cl.exe` otherwise wrote its intermediates into the repository root |
+| `qa/memsafety/run_native_asan.ps1`: one `moon test` per package with the full coordinate (`riantr/moonbit_causalnex/<path>`), plus `-Resume`, `-Filter` and `-Exclude` | `moon test` prints one summary line only after all packages finish, so a cut-off run reported nothing; `--package` resolved a short path fuzzily (`src/notears` also ran `src/dynotears` and `src/nonlinear_notears`), so logs were counted twice; the suite is hours long under the instrumentation and a shell session is not |
+| `qa/memsafety/aggregate_native_asan.ps1`: new; prints the per-package table and the totals from the logs of the run | the table in section 5.2 has to come from the run's own logs, not from numbers copied by hand |
 | `moon.mod`: the `repository` field now names the GitHub repository | the package coordinate is `riantr/moonbit_causalnex`, which is the GitHub one, while the field pointed at the Gitee mirror |
 | `_asan_full.out`, `_asan_full.err`: removed from the repository | they were the stray output of a first attempt at the native run, not an artefact of the project |
 

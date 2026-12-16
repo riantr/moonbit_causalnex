@@ -117,7 +117,20 @@ and the release gate is unchanged.
 ```powershell
 powershell -File qa\memsafety\run_wasm_sanitizer.ps1   # the sanitizer WASM artefact
 powershell -File qa\memsafety\run_native_asan.ps1       # the native AddressSanitizer run
+powershell -File qa\memsafety\aggregate_native_asan.ps1 # per-package table from the logs
 ```
+
+The native run calls `moon test` once per package with the full coordinate
+(`riantr/moonbit_causalnex/src/notears`): a short path is resolved fuzzily by
+the toolchain (`--package src/notears` also runs `src/dynotears` and
+`src/nonlinear_notears`, and `--package src/io` also runs `src/estimator`,
+`src/evaluation` and `src/nonlinear_notears`). Under the instrumentation the
+suite takes hours, longer than one shell session usually lives, so the script
+takes `-Resume` (keep the packages whose log already holds a clean summary and
+skip the clean), `-Exclude` (leave one package out of a resumed run) and
+`-Filter` (run the tests of one package whose name matches a glob, so that
+`src/dynotears` can be split into `from_numpy_dynamic_*` and
+`from_pandas_dynamic_*`).
 
 The workspace resolves `moonbitlang/x` to 0.5.10 (the sanitizer depends on it),
 while the published module pins 0.5.5. `moon check --deny-warn` has to be clean

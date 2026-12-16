@@ -224,8 +224,8 @@ that has to fire:
   native AddressSanitizer — through the `CL` environment variable, which
   `cl.exe` reads for the compile step and for the link step — after checking
   that a C program with a deliberate heap overflow is reported by the same
-  toolchain. The instrumented run of a single package is clean; the run of the
-  whole suite was still in progress when this record was written.
+  toolchain. The instrumented run is complete: 545 of 545 tests over 28
+  packages, zero AddressSanitizer reports.
 
 `docs/QA_REPORT.md` records the numbers and the limits of both.
 
