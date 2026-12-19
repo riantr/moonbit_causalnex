@@ -231,7 +231,7 @@ pub fn select_columns(
   for row in data {
     let selected = Array(capacity=indices.length())
     for ix in indices {
-      selected.push(if ix < row.length() { row[ix] } else { 0.0 })
+      selected.push(if ix >= 0 && ix < row.length() { row[ix] } else { 0.0 })
     }
     out.push(selected)
   }

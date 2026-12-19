@@ -250,6 +250,9 @@ pub fn DynamicDataTransformer::fit(
   time_series : Array[TimeSeries],
   return_df? : Bool = true,
 ) -> Result[DynamicDataTransformer, String] {
+  if self.p < 0 {
+    return Err("p must be non-negative")
+  }
   match check_input(time_series, self.columns) {
     Ok(_) => ()
     Err(e) => return Err(e)
@@ -268,6 +271,9 @@ pub fn DynamicDataTransformer::transform(
   self : DynamicDataTransformer,
   time_series : Array[TimeSeries],
 ) -> Result[DynamicDataOutput, String] {
+  if self.p < 0 {
+    return Err("p must be non-negative")
+  }
   let columns = match self.columns {
     Some(c) => c
     None =>

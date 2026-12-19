@@ -408,6 +408,20 @@ test "numerical agreement: poisson loss" {
   assert_close(pred[0][1], -0.5, 1.0e-12)
 }
 
+test "select_columns treats negative indices as missing" {
+  let data : Array[Array[Double]] = [[1.0, 2.0]]
+  let selected = @disttype.select_columns(data, [-1, 0, 2])
+  assert_eq(selected.length(), 1)
+  assert_eq(selected[0].length(), 3)
+  assert_true(selected[0][0] == 0.0)
+  assert_true(selected[0][1] == 1.0)
+  assert_true(selected[0][2] == 0.0)
+  let cols = @disttype.DistType::binary(-1).get_columns(data)
+  assert_eq(cols.length(), 1)
+  assert_eq(cols[0].length(), 1)
+  assert_true(cols[0][0] == 0.0)
+}
+
 test "numerical agreement: ordinal loss" {
   let data = make_data(8, 2, 1.0, true)
   let reconstruction = make_data(8, 2, 1.0, false)

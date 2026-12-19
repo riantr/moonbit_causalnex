@@ -187,6 +187,13 @@ test "transformer_rejects_an_empty_list_of_time_series" {
   }
 }
 
+test "transformer_rejects_a_negative_lag_order" {
+  match @transformers.DynamicDataTransformer::new(-1).fit_transform([fixture()]) {
+    Err(e) => assert_true(e.contains("p must be non-negative"))
+    Ok(_) => assert_true(false)
+  }
+}
+
 test "transformer_rejects_non_numeric_columns" {
   let t = @transformers.TimeSeries::with_dtypes(
     @transformers.TimeIndex::integer([0, 1]),

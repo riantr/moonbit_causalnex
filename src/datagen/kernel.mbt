@@ -73,7 +73,7 @@ fn cholesky(a : Array[Array[Double]]) -> Array[Array[Double]]? {
     l.push(@util.zeros(n))
   }
   for i in 0..<n {
-    for j in 0..=i {
+    for j in 0..<(i + 1) {
       let mut sum = a[i][j]
       for k in 0..<j {
         sum = sum - l[i][k] * l[j][k]
@@ -336,7 +336,8 @@ fn transpose(a : Array[Array[Double]]) -> Array[Array[Double]] {
 ///
 /// `f(x) ~ GP(0, K)`. If the number of samples is larger than
 /// `max_chunk_size`, the sampling is split in sorted batches and sampled
-/// using a conditional multivariate normal.
+/// using a conditional multivariate normal. A non-positive `max_chunk_size`
+/// is treated as no chunking (one unconditional sample).
 pub fn gp_index(
   rng : Rng,
   kernel : Kernel,
@@ -351,7 +352,7 @@ pub fn gp_index(
   if x[0].is_empty() {
     return @util.zeros(n)
   }
-  if n <= max_chunk_size {
+  if max_chunk_size <= 0 || n <= max_chunk_size {
     let (y, _) = unconditional_sample(rng, kernel, x)
     return scale_y(y)
   }
@@ -557,7 +558,7 @@ fn select_columns(
   for row in data {
     let selected = Array(capacity=indices.length())
     for ix in indices {
-      selected.push(if ix < row.length() { row[ix] } else { 0.0 })
+      selected.push(if ix >= 0 && ix < row.length() { row[ix] } else { 0.0 })
     }
     out.push(selected)
   }
