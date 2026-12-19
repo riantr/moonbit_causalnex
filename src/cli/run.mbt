@@ -1,5 +1,5 @@
 ///| The version of the interface.
-pub const VERSION : String = "0.1.0"
+pub const VERSION : String = "0.1.2"
 
 ///| The exit code of a successful run.
 pub const EXIT_OK : Int = 0

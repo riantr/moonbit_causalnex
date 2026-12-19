@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+# Cancel any in-flight run for the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  moon-test:
+    name: moon test --target native --deny-warn
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # The vendor installer takes the CORE version as its argument and turns
+      # the `+` into `%2B` itself. Pin the core version this release was
+      # verified on, so a later `latest` cannot silently change the compiler.
+      - name: Install MoonBit (pinned)
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "1.0.0-rc2+ca74ebe6d"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: MoonBit version
+        run: |
+          moon version --all
+          moonrun --version
+
+      - name: Update dependencies and assert the pinned toolchain
+        run: |
+          set -e
+          moon update
+          moon version --all | tee /tmp/moon-version.txt
+          grep -q '0.1.20261207' /tmp/moon-version.txt
+          grep -q '1.0.0-rc2+ca74ebe6d' /tmp/moon-version.txt
+
+      - name: Check
+        run: moon check --deny-warn
+
+      - name: Build
+        run: moon build --deny-warn
+
+      - name: Test (native acceptance gate)
+        run: moon test --target native --deny-warn

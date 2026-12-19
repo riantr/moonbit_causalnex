@@ -1,0 +1,118 @@
+name: publish-package
+run-name: publish moonbit_causalnex ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, for example v0.1.2"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-moonbit_causalnex-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      FORCE_COLOR: 1
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+      - name: Resolve release version
+        id: release
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+
+          case "$tag" in
+            v*) version="${tag#v}" ;;
+            *)
+              echo "Release tag must use the v* format, got: $tag" >&2
+              exit 1
+              ;;
+          esac
+
+          manifest_version="$(awk -F'"' '/^version = / { print $2; exit }' moon.mod)"
+          if [ "$version" != "$manifest_version" ]; then
+            echo "Tag version $version does not match moon.mod version $manifest_version" >&2
+            exit 1
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install MoonBit (pinned)
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "1.0.0-rc2+ca74ebe6d"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: MoonBit version
+        run: |
+          moon version --all
+          moonrun --version
+
+      - name: Update dependencies and assert the pinned toolchain
+        run: |
+          set -e
+          moon update
+          moon version --all | tee /tmp/moon-version.txt
+          grep -q '0.1.20261207' /tmp/moon-version.txt
+          grep -q '1.0.0-rc2+ca74ebe6d' /tmp/moon-version.txt
+
+      - name: Check
+        run: moon check --deny-warn
+
+      - name: Build
+        run: moon build --deny-warn
+
+      - name: Test (native acceptance gate)
+        run: moon test --target native --deny-warn
+
+      - name: Check shipped README and manifest version
+        run: |
+          set -e
+          test -f README.mbt.md
+          test "$(cat README.md)" = "README.mbt.md"
+          grep -q "^version = \"${{ steps.release.outputs.version }}\"" moon.mod
+
+      - name: Publish to Mooncakes
+        run: |
+          # WHAT THE SECRET MUST CONTAIN: the JSON BODY of
+          # ~/.moon/credentials.json -- an object with non-empty "token" and
+          # "username" keys -- NOT a bare token string. The step writes
+          # $SECRET straight to that path, so a bare token produces a file
+          # that does not parse and moon publish fails with an opaque auth
+          # error.
+          if [ -z "$SECRET" ]; then
+            echo "::error::MOONCAKES_RIANTR_TOKEN is not set on this repository; moon publish cannot authenticate. If it IS set, check its SHAPE: it must be the JSON body of ~/.moon/credentials.json, not a bare token."
+            exit 1
+          fi
+          mkdir -p "$HOME/.moon"
+          printf '%s' "$SECRET" > "$HOME/.moon/credentials.json"
+          trap 'rm -f "$HOME/.moon/credentials.json"' EXIT
+          moon publish
+        env:
+          SECRET: ${{ secrets.MOONCAKES_RIANTR_TOKEN }}
+
+      - name: Create GitHub Release
+        run: |
+          gh release create "${{ steps.release.outputs.tag }}" \
+            --title "moonbit_causalnex ${{ steps.release.outputs.version }}" \
+            --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
